@@ -1,3 +1,10 @@
 from django.urls import path
+from accounts.views import CandidateRegistrationView
 
-urlpatterns = []
+urlpatterns = [
+    path(
+        "register/candidate/",
+        CandidateRegistrationView.as_view(),
+        name="candidate-register"
+    ),
+]

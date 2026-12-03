@@ -35,17 +35,18 @@ class Role(models.Model):
 
 class UserManager(BaseUserManager):
 
-    def create_user(self, username, email, password=None, **extra_fields):
-        if not username:
-            raise ValueError("Username is required")
-
+    def create_user(self, email, password=None, **extra_fields):
         if not email:
             raise ValueError("Email address is required")
 
         email = self.normalize_email(email)
 
+        username = extra_fields.get("username")
+
+        if username == "":
+            extra_fields["username"] = None
+
         user = self.model(
-            username=username,
             email=email,
             **extra_fields
         )
@@ -55,7 +56,7 @@ class UserManager(BaseUserManager):
 
         return user
 
-    def create_superuser(self, username, email, password=None, **extra_fields):
+    def create_superuser(self, email, password=None, **extra_fields):
 
         extra_fields.setdefault("is_staff", True)
         extra_fields.setdefault("is_superuser", True)
@@ -71,17 +72,19 @@ class UserManager(BaseUserManager):
             extra_fields["role"] = Role.objects.get(name="ADMIN")
 
         return self.create_user(
-            username=username,
             email=email,
             password=password,
             **extra_fields
         )
+
     
 class User(AbstractBaseUser, PermissionsMixin):
 
     username = models.CharField(
         max_length=150,
         unique=True,
+        null=True,
+        blank=True,
         validators=[UnicodeUsernameValidator()]
     )
 
@@ -107,12 +110,12 @@ class User(AbstractBaseUser, PermissionsMixin):
 
     objects = UserManager()
 
-    USERNAME_FIELD = "username"
+    USERNAME_FIELD = "email"
 
-    REQUIRED_FIELDS = ["email", "first_name", "last_name"]
+    REQUIRED_FIELDS = ["first_name", "last_name"]
 
     def __str__(self):
-        return self.username
+        return self.username or self.email
 
 
 class AuditLog(models.Model):

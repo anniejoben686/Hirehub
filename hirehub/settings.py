@@ -46,7 +46,15 @@ INSTALLED_APPS = [
     "django_filters",
     "drf_spectacular",
 
-    'accounts',
+    "accounts",
+    "companies",
+    "jobs",
+    "applications",
+    "interviews",
+    "messaging",
+    "notifications",
+    "moderation",
+    "integrations",
 ]
 
 MIDDLEWARE = [

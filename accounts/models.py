@@ -1,5 +1,5 @@
-
 from django.db import models
+from django.conf import settings
 from django.contrib.auth.models import (
     AbstractBaseUser,
     BaseUserManager,
@@ -8,10 +8,34 @@ from django.contrib.auth.models import (
 from django.contrib.auth.validators import UnicodeUsernameValidator
 
 
+class Permission(models.Model):
+    codename = models.CharField(max_length=100, unique=True)
+    name = models.CharField(max_length=150)
+    module = models.CharField(max_length=100)
+
+    def __str__(self):
+        return self.codename
+
+
+class Role(models.Model):
+    name = models.CharField(max_length=100, unique=True)
+    description = models.TextField(blank=True)
+
+    permissions = models.ManyToManyField(
+        Permission,
+        related_name="roles",
+        blank=True
+    )
+
+    is_system = models.BooleanField(default=False)
+
+    def __str__(self):
+        return self.name
+
+
 class UserManager(BaseUserManager):
 
     def create_user(self, username, email, password=None, **extra_fields):
-
         if not username:
             raise ValueError("Username is required")
 
@@ -36,7 +60,6 @@ class UserManager(BaseUserManager):
         extra_fields.setdefault("is_staff", True)
         extra_fields.setdefault("is_superuser", True)
         extra_fields.setdefault("is_active", True)
-        extra_fields.setdefault("role", "ADMIN")
 
         if extra_fields.get("is_staff") is not True:
             raise ValueError("Superuser must have is_staff=True")
@@ -44,23 +67,17 @@ class UserManager(BaseUserManager):
         if extra_fields.get("is_superuser") is not True:
             raise ValueError("Superuser must have is_superuser=True")
 
+        if extra_fields.get("role") is None:
+            extra_fields["role"] = Role.objects.get(name="ADMIN")
+
         return self.create_user(
             username=username,
             email=email,
             password=password,
             **extra_fields
         )
-
-
+    
 class User(AbstractBaseUser, PermissionsMixin):
-
-    class Role(models.TextChoices):
-        ADMIN = "ADMIN", "Admin"
-        MODERATOR = "MODERATOR", "Moderator"
-        COMPANY_ADMIN = "COMPANY_ADMIN", "Company Admin"
-        RECRUITER = "RECRUITER", "Recruiter"
-        INTERVIEWER = "INTERVIEWER", "Interviewer"
-        CANDIDATE = "CANDIDATE", "Candidate"
 
     username = models.CharField(
         max_length=150,
@@ -75,10 +92,12 @@ class User(AbstractBaseUser, PermissionsMixin):
 
     phone = models.CharField(max_length=15, blank=True)
 
-    role = models.CharField(
-        max_length=20,
-        choices=Role.choices,
-        default=Role.CANDIDATE
+    
+    role = models.ForeignKey(
+        Role,
+        on_delete=models.PROTECT,
+        related_name="users",
+        
     )
 
     is_active = models.BooleanField(default=True)
@@ -94,3 +113,28 @@ class User(AbstractBaseUser, PermissionsMixin):
 
     def __str__(self):
         return self.username
+
+
+class AuditLog(models.Model):
+    user = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        related_name="audit_logs"
+    )
+
+    action = models.CharField(max_length=100)
+    model_name = models.CharField(max_length=100)
+    object_id = models.CharField(max_length=100, blank=True)
+
+    changes = models.JSONField(default=dict, blank=True)
+
+    ip_address = models.GenericIPAddressField(
+        null=True,
+        blank=True
+    )
+
+    timestamp = models.DateTimeField(auto_now_add=True)
+
+    def __str__(self):
+        return f"{self.action} - {self.model_name}"

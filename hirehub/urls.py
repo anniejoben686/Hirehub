@@ -21,7 +21,7 @@ urlpatterns = [
     path('admin/', admin.site.urls),
     
 
-    path("api/accounts/", include("accounts.urls")),
+    path("api/auth/", include("accounts.urls")),
     path("api/companies/", include("companies.urls")),
     path("api/jobs/", include("jobs.urls")),
     path("api/applications/", include("applications.urls")),
@@ -31,4 +31,3 @@ urlpatterns = [
     path("api/moderation/", include("moderation.urls")),
     path("api/integrations/", include("integrations.urls")),
 ]
-

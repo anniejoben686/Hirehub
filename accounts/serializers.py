@@ -1,4 +1,6 @@
 from rest_framework import serializers
+from rest_framework_simplejwt.serializers import TokenObtainPairSerializer
+
 from accounts.models import User, Role
 
 
@@ -34,3 +36,7 @@ class CandidateRegistrationSerializer(serializers.ModelSerializer):
         )
 
         return user
+
+class EmailLoginSerializer(TokenObtainPairSerializer):
+
+    username_field = User.USERNAME_FIELD

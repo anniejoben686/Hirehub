@@ -3,8 +3,13 @@ from rest_framework.response import Response
 from rest_framework import status
 from rest_framework.permissions import AllowAny
 from rest_framework_simplejwt.serializers import TokenRefreshSerializer
+from rest_framework_simplejwt.exceptions import TokenError
 
-from accounts.serializers import CandidateRegistrationSerializer, EmailLoginSerializer
+from accounts.serializers import (
+    CandidateRegistrationSerializer,
+    EmailLoginSerializer,
+    LogoutSerializer,
+)
 
 
 class CandidateRegistrationView(APIView):
@@ -51,12 +56,37 @@ class EmailLoginView(APIView):
             status=status.HTTP_200_OK
         )
 
-class TokenRefreshView(APIView):
+class LogoutView(APIView):
+
     permission_classes = [AllowAny]
 
     def post(self, request):
-        serializer = TokenRefreshSerializer(data=request.data)
+
+        serializer = LogoutSerializer(data=request.data)
+
         serializer.is_valid(raise_exception=True)
+
+        return Response(
+            {"message": "Logged out successfully"},
+            status=status.HTTP_200_OK
+        )
+
+class TokenRefreshView(APIView):
+
+    permission_classes = [AllowAny]
+
+    def post(self, request):
+
+        serializer = TokenRefreshSerializer(data=request.data)
+
+        try:
+            serializer.is_valid(raise_exception=True)
+
+        except TokenError:
+            return Response(
+                {"refresh": "Invalid, expired or blacklisted refresh token."},
+                status=status.HTTP_401_UNAUTHORIZED
+            )
 
         return Response(
             serializer.validated_data,

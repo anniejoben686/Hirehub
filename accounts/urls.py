@@ -23,4 +23,11 @@ urlpatterns = [
         views.TokenRefreshView.as_view(),
         name="token-refresh"
     ),
+
+    #logout
+    path(
+        "logout/",
+        views.LogoutView.as_view(),
+        name="logout"
+    ),
 ]

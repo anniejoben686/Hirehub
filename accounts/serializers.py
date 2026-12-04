@@ -1,5 +1,7 @@
 from rest_framework import serializers
 from rest_framework_simplejwt.serializers import TokenObtainPairSerializer
+from rest_framework_simplejwt.tokens import RefreshToken
+from rest_framework_simplejwt.exceptions import TokenError
 
 from accounts.models import User, Role
 
@@ -40,3 +42,22 @@ class CandidateRegistrationSerializer(serializers.ModelSerializer):
 class EmailLoginSerializer(TokenObtainPairSerializer):
 
     username_field = User.USERNAME_FIELD
+
+class LogoutSerializer(serializers.Serializer):
+
+    refresh = serializers.CharField()
+
+    def validate(self, attrs):
+
+        refresh_token = attrs.get("refresh")
+
+        try:
+            token = RefreshToken(refresh_token)
+            token.blacklist()
+
+        except TokenError:
+            raise serializers.ValidationError(
+                {"refresh": "Invalid or expired refresh token."}
+            )
+
+        return attrs

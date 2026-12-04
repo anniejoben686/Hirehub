@@ -17,10 +17,24 @@ Including another URLconf
 from django.contrib import admin
 from django.urls import path, include 
 
+from applications.views import (
+    JobApplicationsListView,
+    BulkUpdateApplicationStatusView,
+)
+
 urlpatterns = [
     path('admin/', admin.site.urls),
     
-
+    path(
+        "api/jobs/<int:job_id>/applications/",
+        JobApplicationsListView.as_view(),
+        name="job-applications"
+    ),
+    path(
+        "api/jobs/<int:job_id>/applications/bulk-status/",
+        BulkUpdateApplicationStatusView.as_view(),
+        name="bulk-update-application-status"
+    ),
     path("api/accounts/", include("accounts.urls")),
     path("api/companies/", include("companies.urls")),
     path("api/jobs/", include("jobs.urls")),

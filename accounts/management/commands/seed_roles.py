@@ -91,6 +91,7 @@ class Command(BaseCommand):
                 "reports.view",
                 "reports.manage",
                 "jobs.view",
+                "notifications.view",
             ],
 
             "COMPANY_ADMIN": [
@@ -113,6 +114,7 @@ class Command(BaseCommand):
                 "offers.create",
                 "messages.view",
                 "messages.send",
+                "notifications.view",
             ],
 
             "RECRUITER": [
@@ -131,6 +133,7 @@ class Command(BaseCommand):
                 "offers.create",
                 "messages.view",
                 "messages.send",
+                "notifications.view",
             ],
 
             "INTERVIEWER": [
@@ -140,6 +143,7 @@ class Command(BaseCommand):
                 "interviews.feedback",
                 "messages.view",
                 "messages.send",
+                "notifications.view",
             ],
 
             "CANDIDATE": [

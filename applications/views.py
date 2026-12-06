@@ -1,12 +1,11 @@
 
 from rest_framework.views import APIView
 from rest_framework.response import Response
-from rest_framework.permissions import IsAuthenticated
 from rest_framework import status
 
 from django.db import transaction
+from django.shortcuts import get_object_or_404
 
-from accounts.permissions import HasPermission
 from jobs.models import Job
 
 from .models import Application, ApplicationStatusHistory
@@ -15,14 +14,41 @@ from .serializers import (
     ApplicationStatusHistorySerializer
 )
 
+from .permissions import (
+    IsCandidate,
+    IsRecruiter,
+    IsCandidateOrRecruiter,
+)
+
+
+# Allowed application status transitions
+ALLOWED_TRANSITIONS = {
+    "Applied": ["Screening", "Rejected"],
+    "Screening": ["Shortlisted", "Rejected"],
+    "Shortlisted": ["Interview", "Rejected"],
+    "Interview": ["Offered", "Rejected"],
+    "Offered": ["Hired", "Rejected"],
+    "Hired": [],
+    "Rejected": [],
+    "Withdrawn": []
+}
+
+VALID_STATUSES = [
+    "Applied",
+    "Screening",
+    "Shortlisted",
+    "Interview",
+    "Offered",
+    "Hired",
+    "Rejected",
+    "Withdrawn"
+]
+
 
 # Get applications belonging to the logged-in candidate
 class MyApplicationsView(APIView):
 
-    permission_classes = [
-        IsAuthenticated,
-        HasPermission("applications.view")
-    ]
+    permission_classes = [IsCandidate]
 
     def get(self, request):
 
@@ -44,20 +70,13 @@ class MyApplicationsView(APIView):
 # Get all applications for a particular job
 class JobApplicationsListView(APIView):
 
-    permission_classes = [
-        IsAuthenticated,
-        HasPermission("applications.view")
-    ]
+    permission_classes = [IsRecruiter]
 
     def get(self, request, job_id):
 
-        job = Job.objects.filter(id=job_id).first()
+        job = get_object_or_404(Job, id=job_id)
 
-        if not job:
-            return Response(
-                {"error": "Job not found."},
-                status=status.HTTP_404_NOT_FOUND
-            )
+        self.check_object_permissions(request, job)
 
         applications = Application.objects.filter(
             job=job
@@ -77,23 +96,16 @@ class JobApplicationsListView(APIView):
 # Get status history of an application
 class ApplicationHistoryView(APIView):
 
-    permission_classes = [
-        IsAuthenticated,
-        HasPermission("applications.view")
-    ]
+    permission_classes = [IsCandidateOrRecruiter]
 
     def get(self, request, pk):
 
-        application = Application.objects.filter(
-            id=pk,
-            candidate=request.user
-        ).first()
+        application = get_object_or_404(
+            Application,
+            id=pk
+        )
 
-        if not application:
-            return Response(
-                {"error": "Application not found."},
-                status=status.HTTP_404_NOT_FOUND
-            )
+        self.check_object_permissions(request, application)
 
         history = ApplicationStatusHistory.objects.filter(
             application=application
@@ -113,10 +125,7 @@ class ApplicationHistoryView(APIView):
 # Withdraw an application
 class WithdrawApplicationView(APIView):
 
-    permission_classes = [
-        IsAuthenticated,
-        HasPermission("applications.withdraw")
-    ]
+    permission_classes = [IsCandidate]
 
     def post(self, request, pk):
 
@@ -165,22 +174,16 @@ class WithdrawApplicationView(APIView):
 # Update application status
 class UpdateApplicationStatusView(APIView):
 
-    permission_classes = [
-        IsAuthenticated,
-        HasPermission("applications.update_status")
-    ]
+    permission_classes = [IsRecruiter]
 
     def patch(self, request, pk):
 
-        application = Application.objects.filter(
+        application = get_object_or_404(
+            Application,
             id=pk
-        ).first()
+        )
 
-        if not application:
-            return Response(
-                {"error": "Application not found."},
-                status=status.HTTP_404_NOT_FOUND
-            )
+        self.check_object_permissions(request, application)
 
         new_status = request.data.get("status")
 
@@ -190,18 +193,7 @@ class UpdateApplicationStatusView(APIView):
                 status=status.HTTP_400_BAD_REQUEST
             )
 
-        valid_statuses = [
-            "Applied",
-            "Screening",
-            "Shortlisted",
-            "Interview",
-            "Offered",
-            "Hired",
-            "Rejected",
-            "Withdrawn"
-        ]
-
-        if new_status not in valid_statuses:
+        if new_status not in VALID_STATUSES:
             return Response(
                 {"error": "Invalid application status."},
                 status=status.HTTP_400_BAD_REQUEST
@@ -209,18 +201,7 @@ class UpdateApplicationStatusView(APIView):
 
         old_status = application.status
 
-        allowed_transitions = {
-            "Applied": ["Screening", "Rejected"],
-            "Screening": ["Shortlisted", "Rejected"],
-            "Shortlisted": ["Interview", "Rejected"],
-            "Interview": ["Offered", "Rejected"],
-            "Offered": ["Hired", "Rejected"],
-            "Hired": [],
-            "Rejected": [],
-            "Withdrawn": []
-        }
-
-        if new_status not in allowed_transitions[old_status]:
+        if new_status not in ALLOWED_TRANSITIONS[old_status]:
             return Response(
                 {
                     "error": (
@@ -255,12 +236,16 @@ class UpdateApplicationStatusView(APIView):
 # Bulk update application statuses
 class BulkUpdateApplicationStatusView(APIView):
 
-    permission_classes = [
-        IsAuthenticated,
-        HasPermission("applications.update_status")
-    ]
+    permission_classes = [IsRecruiter]
 
     def post(self, request, job_id):
+
+        job = get_object_or_404(
+            Job,
+            id=job_id
+        )
+
+        self.check_object_permissions(request, job)
 
         application_ids = request.data.get("application_ids")
         new_status = request.data.get("status")
@@ -278,39 +263,17 @@ class BulkUpdateApplicationStatusView(APIView):
                 status=status.HTTP_400_BAD_REQUEST
             )
 
-        valid_statuses = [
-            "Applied",
-            "Screening",
-            "Shortlisted",
-            "Interview",
-            "Offered",
-            "Hired",
-            "Rejected",
-            "Withdrawn"
-        ]
-
-        if new_status not in valid_statuses:
+        if new_status not in VALID_STATUSES:
             return Response(
                 {"error": "Invalid application status."},
                 status=status.HTTP_400_BAD_REQUEST
             )
 
-        allowed_transitions = {
-            "Applied": ["Screening", "Rejected"],
-            "Screening": ["Shortlisted", "Rejected"],
-            "Shortlisted": ["Interview", "Rejected"],
-            "Interview": ["Offered", "Rejected"],
-            "Offered": ["Hired", "Rejected"],
-            "Hired": [],
-            "Rejected": [],
-            "Withdrawn": []
-        }
-
         with transaction.atomic():
 
             applications = list(
                 Application.objects.select_for_update().filter(
-                    job_id=job_id,
+                    job=job,
                     id__in=application_ids
                 )
             )
@@ -329,7 +292,7 @@ class BulkUpdateApplicationStatusView(APIView):
             # Validate every application before updating any
             for application in applications:
 
-                if new_status not in allowed_transitions[application.status]:
+                if new_status not in ALLOWED_TRANSITIONS[application.status]:
                     return Response(
                         {
                             "error": (
@@ -366,25 +329,20 @@ class BulkUpdateApplicationStatusView(APIView):
             status=status.HTTP_200_OK
         )
 
+
 # Get details of a single application
 class ApplicationDetailView(APIView):
 
-    permission_classes = [
-        IsAuthenticated,
-        HasPermission("applications.view")
-    ]
+    permission_classes = [IsCandidateOrRecruiter]
 
     def get(self, request, pk):
 
-        application = Application.objects.filter(
+        application = get_object_or_404(
+            Application,
             id=pk
-        ).first()
+        )
 
-        if not application:
-            return Response(
-                {"error": "Application not found."},
-                status=status.HTTP_404_NOT_FOUND
-            )
+        self.check_object_permissions(request, application)
 
         serializer = ApplicationSerializer(application)
 

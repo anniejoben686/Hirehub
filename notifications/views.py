@@ -1,22 +1,17 @@
 
 from rest_framework.views import APIView
 from rest_framework.response import Response
-from rest_framework.permissions import IsAuthenticated
 from rest_framework import status
-
-from accounts.permissions import HasPermission
 
 from .models import Notification
 from .serializers import NotificationSerializer
+from .permissions import IsNotificationOwner
 
 
 # List notifications of logged-in user
 class NotificationListView(APIView):
 
-    permission_classes = [
-        IsAuthenticated,
-        HasPermission("notifications.view")
-    ]
+    permission_classes = [IsNotificationOwner]
 
     def get(self, request):
 
@@ -38,10 +33,7 @@ class NotificationListView(APIView):
 # Mark one notification as read
 class MarkNotificationReadView(APIView):
 
-    permission_classes = [
-        IsAuthenticated,
-        HasPermission("notifications.view")
-    ]
+    permission_classes = [IsNotificationOwner]
 
     def patch(self, request, pk):
 
@@ -56,6 +48,8 @@ class MarkNotificationReadView(APIView):
                 status=status.HTTP_404_NOT_FOUND
             )
 
+        self.check_object_permissions(request, notification)
+
         notification.is_read = True
         notification.save(update_fields=["is_read"])
 
@@ -68,10 +62,7 @@ class MarkNotificationReadView(APIView):
 # Mark all notifications as read
 class MarkAllNotificationsReadView(APIView):
 
-    permission_classes = [
-        IsAuthenticated,
-        HasPermission("notifications.view")
-    ]
+    permission_classes = [IsNotificationOwner]
 
     def post(self, request):
 
@@ -92,10 +83,7 @@ class MarkAllNotificationsReadView(APIView):
 # Get unread notification count
 class UnreadNotificationCountView(APIView):
 
-    permission_classes = [
-        IsAuthenticated,
-        HasPermission("notifications.view")
-    ]
+    permission_classes = [IsNotificationOwner]
 
     def get(self, request):
 

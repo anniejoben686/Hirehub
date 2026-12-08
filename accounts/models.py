@@ -100,7 +100,8 @@ class User(AbstractBaseUser, PermissionsMixin):
         Role,
         on_delete=models.PROTECT,
         related_name="users",
-        
+        null=True,
+        blank=True,
     )
 
     is_active = models.BooleanField(default=True)

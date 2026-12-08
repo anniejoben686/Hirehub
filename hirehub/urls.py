@@ -6,13 +6,16 @@ urlpatterns = [
     path("admin/", admin.site.urls),
 
     # Accounts
-    path("api/accounts/", include("accounts.urls")),
+   
+    # Auth alias used by the current account routes
+    path("api/auth/", include("accounts.urls")),
 
     # Companies
     path("api/companies/", include("companies.urls")),
 
     # Jobs - Developer 3
     path("api/jobs/", include("jobs.urls")),
+    path("api/admin/", include("jobs.admin_urls")),
 
     # Other modules
     path("api/applications/", include("applications.urls")),
@@ -20,7 +23,8 @@ urlpatterns = [
     path("api/messaging/", include("messaging.urls")),
     path("api/notifications/", include("notifications.urls")),
     path("api/moderation/", include("moderation.urls")),
-
     # External integrations - Developer 3
     path("api/", include("integrations.urls")),
+    # Namespaced alias for integrations clients
+    path("api/integrations/", include("integrations.urls")),
 ]

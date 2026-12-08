@@ -1,48 +1,34 @@
-"""
-URL configuration for hirehub project.
 
-The `urlpatterns` list routes URLs to views. For more information please see:
-    https://docs.djangoproject.com/en/6.1/topics/http/urls/
-Examples:
-Function views
-    1. Add an import:  from my_app import views
-    2. Add a URL to urlpatterns:  path('', views.home, name='home')
-Class-based views
-    1. Add an import:  from other_app.views import Home
-    2. Add a URL to urlpatterns:  path('', Home.as_view(), name='home')
-Including another URLconf
-    1. Import the include() function: from django.urls import include, path
-    2. Add a URL to urlpatterns:  path('blog/', include('blog.urls'))
-"""
 from django.contrib import admin
-from django.urls import path, include 
-
-from applications.views import (
-    JobApplicationsListView,
-    BulkUpdateApplicationStatusView,
-)
+from django.urls import path, include
 
 urlpatterns = [
-    path('admin/', admin.site.urls),
-    
-    path(
-        "api/jobs/<int:job_id>/applications/",
-        JobApplicationsListView.as_view(),
-        name="job-applications"
-    ),
-    path(
-        "api/jobs/<int:job_id>/applications/bulk-status/",
-        BulkUpdateApplicationStatusView.as_view(),
-        name="bulk-update-application-status"
-    ),
-    path("api/accounts/", include("accounts.urls")),
+    path("admin/", admin.site.urls),
+
+    # Authentication
+    path("api/auth/", include("accounts.urls")),
+
+    # Companies
     path("api/companies/", include("companies.urls")),
+
+    # Jobs
     path("api/jobs/", include("jobs.urls")),
-    path("api/applications/", include("applications.urls")),
+
+    # Applications
+    path("api/", include("applications.urls")),
+
+    # Interviews
     path("api/interviews/", include("interviews.urls")),
+
+    # Messaging
     path("api/messaging/", include("messaging.urls")),
+
+    # Notifications
     path("api/notifications/", include("notifications.urls")),
+
+    # Moderation
     path("api/moderation/", include("moderation.urls")),
+
+    # Integrations
     path("api/integrations/", include("integrations.urls")),
 ]
-

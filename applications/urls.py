@@ -8,7 +8,7 @@ from .views import (
     ApplicationHistoryView,
     WithdrawApplicationView,
     UpdateApplicationStatusView,
-    BulkUpdateApplicationStatusView
+    BulkUpdateApplicationStatusView,
 )
 
 urlpatterns = [
@@ -40,5 +40,17 @@ urlpatterns = [
         "<int:pk>/status/",
         UpdateApplicationStatusView.as_view(),
         name="update-application-status"
+    ),
+
+    path(
+        "jobs/<int:job_id>/applications/",
+        JobApplicationsListView.as_view(),
+        name="job-applications"
+    ),
+
+    path(
+        "jobs/<int:job_id>/applications/bulk-status/",
+        BulkUpdateApplicationStatusView.as_view(),
+        name="bulk-update-application-status"
     ),
 ]

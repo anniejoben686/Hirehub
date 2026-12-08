@@ -35,17 +35,18 @@ class Role(models.Model):
 
 class UserManager(BaseUserManager):
 
-    def create_user(self, username, email, password=None, **extra_fields):
-        if not username:
-            raise ValueError("Username is required")
-
+    def create_user(self, email, password=None, **extra_fields):
         if not email:
             raise ValueError("Email address is required")
 
         email = self.normalize_email(email)
 
+        username = extra_fields.get("username")
+
+        if username == "":
+            extra_fields["username"] = None
+
         user = self.model(
-            username=username,
             email=email,
             **extra_fields
         )
@@ -55,7 +56,7 @@ class UserManager(BaseUserManager):
 
         return user
 
-    def create_superuser(self, username, email, password=None, **extra_fields):
+    def create_superuser(self, email, password=None, **extra_fields):
 
         extra_fields.setdefault("is_staff", True)
         extra_fields.setdefault("is_superuser", True)
@@ -71,17 +72,19 @@ class UserManager(BaseUserManager):
             extra_fields["role"] = Role.objects.get(name="ADMIN")
 
         return self.create_user(
-            username=username,
             email=email,
             password=password,
             **extra_fields
         )
+
     
 class User(AbstractBaseUser, PermissionsMixin):
 
     username = models.CharField(
         max_length=150,
         unique=True,
+        null=True,
+        blank=True,
         validators=[UnicodeUsernameValidator()]
     )
 
@@ -107,12 +110,74 @@ class User(AbstractBaseUser, PermissionsMixin):
 
     objects = UserManager()
 
-    USERNAME_FIELD = "username"
+    USERNAME_FIELD = "email"
 
-    REQUIRED_FIELDS = ["email", "first_name", "last_name"]
+    REQUIRED_FIELDS = ["first_name", "last_name"]
 
     def __str__(self):
-        return self.username
+        return self.username or self.email
+
+class CandidateProfile(models.Model):
+
+    user = models.OneToOneField(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.CASCADE,
+        related_name="candidate_profile"
+    )
+
+    headline = models.CharField(max_length=255, blank=True)
+    bio = models.TextField(blank=True)
+
+    experience_years = models.DecimalField(
+        max_digits=4,
+        decimal_places=1,
+        default=0
+    )
+
+    current_location = models.CharField(max_length=255, blank=True)
+
+    expected_salary = models.DecimalField(
+        max_digits=12,
+        decimal_places=2,
+        null=True,
+        blank=True
+    )
+
+    currency = models.CharField(max_length=3, default="INR")
+
+    resume = models.FileField(
+        upload_to="candidates/resumes/",
+        null=True,
+        blank=True
+    )
+
+    linkedin_url = models.URLField(blank=True)
+
+    is_open_to_work = models.BooleanField(default=True)
+
+    def __str__(self):
+        return f"{self.user.email} - Candidate Profile"
+
+
+class Education(models.Model):
+
+    candidate = models.ForeignKey(
+        CandidateProfile,
+        on_delete=models.CASCADE,
+        related_name="education"
+    )
+
+    institution = models.CharField(max_length=255)
+    degree = models.CharField(max_length=150)
+    field_of_study = models.CharField(max_length=150)
+
+    start_date = models.DateField()
+    end_date = models.DateField(null=True, blank=True)
+
+    grade = models.CharField(max_length=50, blank=True)
+
+    def __str__(self):
+        return f"{self.degree} - {self.institution}"
 
 
 class AuditLog(models.Model):

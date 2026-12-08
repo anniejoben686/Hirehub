@@ -4,12 +4,16 @@ from rest_framework import status
 from rest_framework.permissions import AllowAny
 from rest_framework_simplejwt.serializers import TokenRefreshSerializer
 from rest_framework_simplejwt.exceptions import TokenError
+from django.shortcuts import get_object_or_404
 
 from accounts.serializers import (
     CandidateRegistrationSerializer,
     EmailLoginSerializer,
     LogoutSerializer,
+    CandidateProfileSerializer
 )
+from accounts.models import CandidateProfile
+from accounts.permissions import HasPermission
 
 
 class CandidateRegistrationView(APIView):
@@ -35,6 +39,53 @@ class CandidateRegistrationView(APIView):
                     }
                 },
                 status=status.HTTP_201_CREATED
+            )
+
+        return Response(
+            serializer.errors,
+            status=status.HTTP_400_BAD_REQUEST
+        )
+
+class CandidateProfileView(APIView):
+
+    def get_permissions(self):
+        if self.request.method == "GET":
+            return [HasPermission("profile.view")()]
+
+        if self.request.method == "PUT":
+            return [HasPermission("profile.update")()]
+
+        return super().get_permissions()
+
+    def get(self, request):
+
+        profile = get_object_or_404(CandidateProfile,user=request.user)
+
+        serializer = CandidateProfileSerializer(profile)
+
+        return Response(
+            serializer.data,
+            status=status.HTTP_200_OK
+        )
+
+    def put(self, request):
+
+        profile = get_object_or_404(CandidateProfile,user=request.user)
+
+        serializer = CandidateProfileSerializer(
+            profile,
+            data=request.data
+        )
+
+        if serializer.is_valid():
+            serializer.save()
+
+            return Response(
+                {
+                    "message": "Candidate profile updated successfully",
+                    "profile": serializer.data
+                },
+                status=status.HTTP_200_OK
             )
 
         return Response(

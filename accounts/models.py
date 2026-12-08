@@ -117,6 +117,68 @@ class User(AbstractBaseUser, PermissionsMixin):
     def __str__(self):
         return self.username or self.email
 
+class CandidateProfile(models.Model):
+
+    user = models.OneToOneField(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.CASCADE,
+        related_name="candidate_profile"
+    )
+
+    headline = models.CharField(max_length=255, blank=True)
+    bio = models.TextField(blank=True)
+
+    experience_years = models.DecimalField(
+        max_digits=4,
+        decimal_places=1,
+        default=0
+    )
+
+    current_location = models.CharField(max_length=255, blank=True)
+
+    expected_salary = models.DecimalField(
+        max_digits=12,
+        decimal_places=2,
+        null=True,
+        blank=True
+    )
+
+    currency = models.CharField(max_length=3, default="INR")
+
+    resume = models.FileField(
+        upload_to="candidates/resumes/",
+        null=True,
+        blank=True
+    )
+
+    linkedin_url = models.URLField(blank=True)
+
+    is_open_to_work = models.BooleanField(default=True)
+
+    def __str__(self):
+        return f"{self.user.email} - Candidate Profile"
+
+
+class Education(models.Model):
+
+    candidate = models.ForeignKey(
+        CandidateProfile,
+        on_delete=models.CASCADE,
+        related_name="education"
+    )
+
+    institution = models.CharField(max_length=255)
+    degree = models.CharField(max_length=150)
+    field_of_study = models.CharField(max_length=150)
+
+    start_date = models.DateField()
+    end_date = models.DateField(null=True, blank=True)
+
+    grade = models.CharField(max_length=50, blank=True)
+
+    def __str__(self):
+        return f"{self.degree} - {self.institution}"
+
 
 class AuditLog(models.Model):
     user = models.ForeignKey(

@@ -17,6 +17,12 @@ urlpatterns = [
         name="email-login"
     ),
 
+    path(
+        "candidate/profile/",
+        views.CandidateProfileView.as_view(),
+        name="candidate-profile"
+    ),
+
     #refresh token
     path(
         "refresh/",
@@ -30,4 +36,6 @@ urlpatterns = [
         views.LogoutView.as_view(),
         name="logout"
     ),
+
+    
 ]

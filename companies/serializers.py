@@ -69,7 +69,21 @@ class CompanyDetailSerializer(serializers.ModelSerializer):
 
         fields = '__all__'
 
-        read_only_fields = fields
+        read_only_fields = [
+            'id',
+            'name',
+            'slug',
+            'description',
+            'website',
+            'country_code',
+            'city',
+            'industry',
+            'size',
+            'status',
+            'created_by',
+            'created_at',
+            'updated_at'
+        ]
 
 
 # Company Update Serializer
@@ -86,4 +100,25 @@ class CompanyUpdateSerializer(serializers.ModelSerializer):
             'city',
             'industry',
             'size'
+        ]
+
+
+# Company List Serializer
+class CompanyListSerializer(serializers.ModelSerializer):
+
+    class Meta:
+        model = Company
+
+        fields = [
+            'id',
+            'name',
+            'slug',
+            'description',
+            'website',
+            'country_code',
+            'city',
+            'industry',
+            'size',
+            'status',
+            'created_at'
         ]

@@ -2,16 +2,58 @@ from django.db import transaction
 from rest_framework import status
 from rest_framework.views import APIView
 from rest_framework.response import Response
-from rest_framework.permissions import IsAuthenticated
+from rest_framework.permissions import IsAuthenticated, AllowAny
+from rest_framework.generics import ListCreateAPIView
+from rest_framework.filters import SearchFilter, OrderingFilter
+from django_filters.rest_framework import DjangoFilterBackend
 from .models import Company, CompanyMember
-from .serializers import CompanyCreateSerializer, CompanyDetailSerializer
-from .serializers import CompanyUpdateSerializer
+from .serializers import (
+    CompanyCreateSerializer,
+    CompanyDetailSerializer,
+    CompanyUpdateSerializer,
+    CompanyListSerializer
+)
 from .permissions import IsCompanyMember, IsCompanyAdmin
+from .filters import CompanyFilter
+from .pagination import CompanyPagination
 
 
-class CompanyRegistrationView(APIView):
 
-    permission_classes = [IsAuthenticated]
+class CompanyRegistrationView(ListCreateAPIView):
+
+    queryset = Company.objects.all()
+
+    filter_backends = [
+        DjangoFilterBackend,
+        SearchFilter,
+        OrderingFilter
+    ]
+
+    filterset_class = CompanyFilter
+
+    search_fields = ['name', 'industry']
+
+    ordering_fields = ['name', 'created_at']
+
+    pagination_class = CompanyPagination
+
+    def get_permissions(self):
+
+        if self.request.method == "POST":
+            return [IsAuthenticated()]
+
+        return [AllowAny()]
+
+    def get_serializer_class(self):
+
+        if self.request.method == "POST":
+            return CompanyCreateSerializer
+
+        return CompanyListSerializer
+
+    def get(self, request, *args, **kwargs):
+
+        return self.list(request, *args, **kwargs)
 
     def post(self, request):
 
@@ -45,6 +87,7 @@ class CompanyRegistrationView(APIView):
             serializer.errors,
             status=status.HTTP_400_BAD_REQUEST
         )
+
 
 
 class CompanyProfileView(APIView):

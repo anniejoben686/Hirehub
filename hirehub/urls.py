@@ -2,6 +2,7 @@
 from django.contrib import admin
 from django.urls import path, include
 
+
 urlpatterns = [
     path("admin/", admin.site.urls),
 
@@ -14,10 +15,13 @@ urlpatterns = [
     # Jobs
     path("api/jobs/", include("jobs.urls")),
 
-    # Applications
-    path("api/", include("applications.urls")),
+    # Job-related application endpoints
+    path("api/jobs/", include("applications.job_urls")),
 
-    # Interviews
+    # Applications
+    path("api/applications/", include("applications.urls")),
+
+    # Interviews and Offers
     path("api/interviews/", include("interviews.urls")),
 
     # Messaging

@@ -1,5 +1,3 @@
 from django.contrib import admin
-from .models import Application, ApplicationStatusHistory
 
-admin.site.register(Application)
-admin.site.register(ApplicationStatusHistory)
+# Register your models here.

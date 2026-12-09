@@ -3,7 +3,8 @@ from rest_framework import serializers
 from rest_framework_simplejwt.serializers import TokenObtainPairSerializer
 from rest_framework_simplejwt.tokens import RefreshToken
 from rest_framework_simplejwt.exceptions import TokenError
-from accounts.models import User, Role, CandidateProfile
+
+from accounts.models import User, Role, CandidateProfile, Education
 
 
 class CandidateRegistrationSerializer(serializers.ModelSerializer):
@@ -15,7 +16,9 @@ class CandidateRegistrationSerializer(serializers.ModelSerializer):
 
     role = serializers.SlugRelatedField(
         slug_field="name",
-        queryset=Role.objects.filter(name="CANDIDATE")
+        queryset=Role.objects.filter(name="CANDIDATE"),
+        required=False,
+        allow_null=True
     )
 
     class Meta:
@@ -35,15 +38,19 @@ class CandidateRegistrationSerializer(serializers.ModelSerializer):
 
         password = validated_data.pop("password")
 
+        role = validated_data.get("role")
+
         user = User.objects.create_user(
             password=password,
             **validated_data
         )
 
-        CandidateProfile.objects.create(user=user)
+        if role and role.name == "CANDIDATE":
+            CandidateProfile.objects.create(user=user)
 
         return user
 
+    
 class CandidateProfileSerializer(serializers.ModelSerializer):
 
     class Meta:
@@ -62,6 +69,23 @@ class CandidateProfileSerializer(serializers.ModelSerializer):
         ]
 
         read_only_fields = ["id", "resume"]
+        
+
+class EducationSerializer(serializers.ModelSerializer):
+
+    class Meta:
+        model = Education
+        fields = [
+            "id",
+            "institution",
+            "degree",
+            "field_of_study",
+            "start_date",
+            "end_date",
+            "grade",
+        ]
+
+        read_only_fields = ["id"]
         
 
 class EmailLoginSerializer(TokenObtainPairSerializer):

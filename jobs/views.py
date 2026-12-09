@@ -1,18 +1,15 @@
-from django.db.models import Q, F
+from django.db.models import F, Q
 from django.utils import timezone
 
-from rest_framework import status, viewsets
-from rest_framework.decorators import action
+from rest_framework import status
+from rest_framework.pagination import PageNumberPagination
 from rest_framework.permissions import AllowAny
 from rest_framework.response import Response
+from rest_framework.views import APIView
 
-from django_filters.rest_framework import DjangoFilterBackend
-from rest_framework.filters import SearchFilter, OrderingFilter
-from rest_framework.pagination import PageNumberPagination
-
-from .models import Job
-from .serializers import JobSerializer, JobListSerializer
-from .permissions import IsRecruiterOrReadOnly, get_user_role
+from .models import Category, Job, Skill
+from .permissions import IsPlatformAdmin, IsRecruiterOrReadOnly, get_user_role
+from .serializers import CategorySerializer, JobListSerializer, JobSerializer, SkillSerializer
 
 
 class JobPagination(PageNumberPagination):
@@ -21,237 +18,236 @@ class JobPagination(PageNumberPagination):
     max_page_size = 50
 
 
-class JobViewSet(viewsets.ModelViewSet):
-    """
-    Job management APIs.
+def visible_jobs(user):
+    jobs = Job.objects.select_related("company", "posted_by", "category").prefetch_related("skills")
+    public = Q(status=Job.Status.PUBLISHED) & (Q(deadline__isnull=True) | Q(deadline__gte=timezone.localdate()))
+    if not user.is_authenticated:
+        return jobs.filter(public)
+    if get_user_role(user) in {"recruiter", "company_admin"}:
+        return jobs.filter(public | Q(posted_by=user)).distinct()
+    return jobs.filter(public)
 
-    GET     /api/jobs/
-    POST    /api/jobs/
-    GET     /api/jobs/<id>/
-    PUT     /api/jobs/<id>/
-    PATCH   /api/jobs/<id>/
-    DELETE  /api/jobs/<id>/
 
-    POST    /api/jobs/<id>/publish/
-    POST    /api/jobs/<id>/close/
-    GET     /api/jobs/<id>/similar/
-    """
-
-    serializer_class = JobSerializer
+class JobListCreateView(APIView):
     permission_classes = [IsRecruiterOrReadOnly]
-    pagination_class = JobPagination
-
-    filter_backends = [
-        DjangoFilterBackend,
-        SearchFilter,
-        OrderingFilter,
-    ]
-
-    filterset_fields = [
-        "category",
-        "job_type",
-        "work_mode",
-        "experience_level",
-        "country_code",
-        "status",
-    ]
-
-    search_fields = [
-        "title",
-        "description",
-        "company__name",
-        "location",
-        "skills__name",
-    ]
-
-    ordering_fields = [
-        "created_at",
-        "title",
-        "deadline",
-        "salary_min",
-        "salary_max",
-    ]
-
-    ordering = ["-created_at"]
-
-    def get_queryset(self):
-        user = self.request.user
-
-        queryset = (
-            Job.objects
-            .select_related(
-                "company",
-                "posted_by",
-                "category",
-            )
-            .prefetch_related("skills")
-        )
-
-        # Public users can see published jobs only.
-        if not user.is_authenticated:
-            return queryset.filter(
-                status=Job.Status.PUBLISHED,
-                deadline__gte=timezone.localdate()
-            )
-
-        # Recruiters can also see their own draft and closed jobs.
-        if get_user_role(user) in {
-            "recruiter",
-            "company_admin",
-        }:
-            return queryset.filter(
-                Q(status=Job.Status.PUBLISHED)
-                | Q(posted_by=user)
-            ).distinct()
-
-        return queryset.filter(
-            status=Job.Status.PUBLISHED,
-            deadline__gte=timezone.localdate()
-        )
 
     def get_permissions(self):
-        if self.action in ["list", "retrieve", "similar"]:
-            return [AllowAny()]
+        return [AllowAny()] if self.request.method == "GET" else super().get_permissions()
 
-        return [permission() for permission in self.permission_classes]
+    def get(self, request):
+        jobs = visible_jobs(request.user)
+        for field in ("category", "job_type", "work_mode", "experience_level", "country_code"):
+            value = request.query_params.get(field)
+            if value:
+                jobs = jobs.filter(**{f"{field}__iexact" if field == "country_code" else field: value})
+        for parameter, lookup in (("skill", "skills__id"), ("location", "location__icontains"),
+                                  ("salary_min", "salary_min__gte"), ("salary_max", "salary_max__lte")):
+            value = request.query_params.get(parameter)
+            if value:
+                jobs = jobs.filter(**{lookup: value})
+        if request.query_params.get("status") and get_user_role(request.user) in {"recruiter", "company_admin"}:
+            jobs = jobs.filter(status=request.query_params["status"])
+        search = request.query_params.get("search")
+        if search:
+            jobs = jobs.filter(Q(title__icontains=search) | Q(description__icontains=search)
+                               | Q(company__name__icontains=search) | Q(location__icontains=search)
+                               | Q(skills__name__icontains=search)).distinct()
+        ordering = request.query_params.get("ordering", "-created_at")
+        allowed = {"created_at", "-created_at", "title", "-title", "deadline", "-deadline",
+                   "salary_min", "-salary_min", "salary_max", "-salary_max"}
+        jobs = jobs.order_by(ordering if ordering in allowed else "-created_at")
+        paginator = JobPagination()
+        page = paginator.paginate_queryset(jobs, request)
+        data = JobListSerializer(page, many=True, context={"request": request}).data
+        return paginator.get_paginated_response(data)
 
-    def get_serializer_class(self):
-        if self.action == "list":
-            return JobListSerializer
+    def post(self, request):
+        serializer = JobSerializer(data=request.data, context={"request": request})
+        if serializer.is_valid():
+            serializer.save(posted_by=request.user)
+            return Response(serializer.data, status=status.HTTP_201_CREATED)
+        return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
 
-        return JobSerializer
 
-    def perform_create(self, serializer):
-        serializer.save(posted_by=self.request.user)
+class JobDetailView(APIView):
+    permission_classes = [IsRecruiterOrReadOnly]
 
-    def retrieve(self, request, *args, **kwargs):
-        instance = self.get_object()
+    def get_permissions(self):
+        return [AllowAny()] if self.request.method == "GET" else super().get_permissions()
 
-        # Increment views only for published jobs viewed by others.
-        if (
-            instance.status == Job.Status.PUBLISHED
-            and (
-                not request.user.is_authenticated
-                or instance.posted_by_id != request.user.id
-            )
-        ):
-            Job.objects.filter(pk=instance.pk).update(
-                views_count=F("views_count") + 1
-            )
+    def get_object(self, pk, user):
+        try:
+            return visible_jobs(user).get(pk=pk)
+        except Job.DoesNotExist:
+            return None
 
-            instance.refresh_from_db()
+    def get(self, request, pk):
+        job = self.get_object(pk, request.user)
+        if job is None:
+            return Response({"detail": "Job not found."}, status=status.HTTP_404_NOT_FOUND)
+        if job.status == Job.Status.PUBLISHED and (not request.user.is_authenticated or job.posted_by_id != request.user.id):
+            Job.objects.filter(pk=job.pk).update(views_count=F("views_count") + 1)
+            job.refresh_from_db()
+        return Response(JobSerializer(job, context={"request": request}).data)
 
-        serializer = self.get_serializer(instance)
+    def put(self, request, pk):
+        return self.update(request, pk, partial=False)
 
-        return Response(serializer.data)
+    def patch(self, request, pk):
+        return self.update(request, pk, partial=True)
 
-    @action(detail=True, methods=["post"])
-    def publish(self, request, pk=None):
-        job = self.get_object()
-
+    def update(self, request, pk, partial):
+        job = self.get_object(pk, request.user)
+        if job is None:
+            return Response({"detail": "Job not found."}, status=status.HTTP_404_NOT_FOUND)
         if job.posted_by_id != request.user.id:
-            return Response(
-                {"detail": "You cannot publish another recruiter's job."},
-                status=status.HTTP_403_FORBIDDEN
-            )
+            return Response({"detail": "You cannot update another recruiter's job."}, status=status.HTTP_403_FORBIDDEN)
+        serializer = JobSerializer(job, data=request.data, partial=partial, context={"request": request})
+        if serializer.is_valid():
+            serializer.save()
+            return Response(serializer.data)
+        return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
 
-        if job.deadline < timezone.localdate():
-            return Response(
-                {"detail": "You cannot publish a job with an expired deadline."},
-                status=status.HTTP_400_BAD_REQUEST
-            )
+    def delete(self, request, pk):
+        job = self.get_object(pk, request.user)
+        if job is None:
+            return Response({"detail": "Job not found."}, status=status.HTTP_404_NOT_FOUND)
+        if job.posted_by_id != request.user.id:
+            return Response({"detail": "You cannot delete another recruiter's job."}, status=status.HTTP_403_FORBIDDEN)
+        job.delete()
+        return Response(status=status.HTTP_204_NO_CONTENT)
 
+
+class PublishJobView(APIView):
+    permission_classes = [IsRecruiterOrReadOnly]
+
+    def post(self, request, pk):
+        try:
+            job = Job.objects.select_related("company").get(pk=pk)
+        except Job.DoesNotExist:
+            return Response({"detail": "Job not found."}, status=status.HTTP_404_NOT_FOUND)
+        if job.posted_by_id != request.user.id:
+            return Response({"detail": "You cannot publish another recruiter's job."}, status=status.HTTP_403_FORBIDDEN)
+        if job.deadline and job.deadline < timezone.localdate():
+            return Response({"detail": "You cannot publish a job with an expired deadline."}, status=status.HTTP_400_BAD_REQUEST)
         if job.status == Job.Status.CLOSED:
-            return Response(
-                {"detail": "A closed job cannot be published again."},
-                status=status.HTTP_400_BAD_REQUEST
-            )
-
-        # Company approval check will be added after aligning
-        # this code with the actual Company.status choices.
+            return Response({"detail": "A closed job cannot be published again."}, status=status.HTTP_400_BAD_REQUEST)
+        if str(getattr(job.company, "status", "")).lower() != "verified":
+            return Response({"detail": "Only recruiters from verified companies can publish jobs."}, status=status.HTTP_400_BAD_REQUEST)
         job.status = Job.Status.PUBLISHED
-        job.save(update_fields=["status"])
+        job.save(update_fields=["status", "updated_at"])
+        return Response({"message": "Job published successfully.", "job_id": job.pk, "status": job.status})
 
-        return Response(
-            {
-                "message": "Job published successfully.",
-                "job_id": job.id,
-                "status": job.status,
-            },
-            status=status.HTTP_200_OK
-        )
 
-    @action(detail=True, methods=["post"])
-    def close(self, request, pk=None):
-        job = self.get_object()
+class CloseJobView(APIView):
+    permission_classes = [IsRecruiterOrReadOnly]
 
+    def post(self, request, pk):
+        try:
+            job = Job.objects.get(pk=pk)
+        except Job.DoesNotExist:
+            return Response({"detail": "Job not found."}, status=status.HTTP_404_NOT_FOUND)
         if job.posted_by_id != request.user.id:
-            return Response(
-                {"detail": "You cannot close another recruiter's job."},
-                status=status.HTTP_403_FORBIDDEN
-            )
-
+            return Response({"detail": "You cannot close another recruiter's job."}, status=status.HTTP_403_FORBIDDEN)
         if job.status == Job.Status.CLOSED:
-            return Response(
-                {"detail": "This job is already closed."},
-                status=status.HTTP_400_BAD_REQUEST
-            )
-
+            return Response({"detail": "This job is already closed."}, status=status.HTTP_400_BAD_REQUEST)
         job.status = Job.Status.CLOSED
-        job.save(update_fields=["status"])
+        job.save(update_fields=["status", "updated_at"])
+        return Response({"message": "Job closed successfully.", "job_id": job.pk, "status": job.status})
 
-        return Response(
-            {
-                "message": "Job closed successfully.",
-                "job_id": job.id,
-                "status": job.status,
-            },
-            status=status.HTTP_200_OK
-        )
 
-    @action(detail=True, methods=["get"])
-    def similar(self, request, pk=None):
-        job = self.get_object()
+class SimilarJobsView(APIView):
+    permission_classes = [AllowAny]
 
-        similar_jobs = Job.objects.filter(
-            status=Job.Status.PUBLISHED,
-            deadline__gte=timezone.localdate()
-        ).exclude(pk=job.pk)
-
+    def get(self, request, pk):
+        try:
+            job = Job.objects.get(pk=pk, status=Job.Status.PUBLISHED)
+        except Job.DoesNotExist:
+            return Response({"detail": "Job not found."}, status=status.HTTP_404_NOT_FOUND)
         conditions = Q()
-
         if job.category_id:
             conditions |= Q(category_id=job.category_id)
-
         if job.skills.exists():
             conditions |= Q(skills__in=job.skills.all())
-
         if not conditions:
-            return Response([], status=status.HTTP_200_OK)
+            return Response([])
+        similar = Job.objects.filter(status=Job.Status.PUBLISHED).filter(
+            Q(deadline__isnull=True) | Q(deadline__gte=timezone.localdate())
+        ).exclude(pk=job.pk).filter(conditions).select_related("company", "category").prefetch_related("skills").distinct()
+        paginator = JobPagination()
+        page = paginator.paginate_queryset(similar, request)
+        return paginator.get_paginated_response(JobListSerializer(page, many=True, context={"request": request}).data)
 
-        similar_jobs = (
-            similar_jobs
-            .filter(conditions)
-            .select_related("company", "category")
-            .prefetch_related("skills")
-            .distinct()
-            .order_by("-created_at")
-        )
 
-        page = self.paginate_queryset(similar_jobs)
+class CategoryListCreateView(APIView):
+    permission_classes = [IsPlatformAdmin]
 
-        if page is not None:
-            serializer = JobListSerializer(
-                page,
-                many=True,
-                context=self.get_serializer_context()
-            )
-            return self.get_paginated_response(serializer.data)
+    def get(self, request):
+        return Response(CategorySerializer(Category.objects.all(), many=True).data)
 
-        serializer = JobListSerializer(
-            similar_jobs,
-            many=True,
-            context=self.get_serializer_context()
-        )
+    def post(self, request):
+        serializer = CategorySerializer(data=request.data)
+        if serializer.is_valid():
+            serializer.save()
+            return Response(serializer.data, status=status.HTTP_201_CREATED)
+        return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
 
-        return Response(serializer.data)
+
+class CategoryDetailView(APIView):
+    permission_classes = [IsPlatformAdmin]
+
+    def put(self, request, pk):
+        try:
+            category = Category.objects.get(pk=pk)
+        except Category.DoesNotExist:
+            return Response({"detail": "Category not found."}, status=status.HTTP_404_NOT_FOUND)
+        serializer = CategorySerializer(category, data=request.data)
+        if serializer.is_valid():
+            serializer.save()
+            return Response(serializer.data)
+        return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
+
+    def delete(self, request, pk):
+        try:
+            category = Category.objects.get(pk=pk)
+        except Category.DoesNotExist:
+            return Response({"detail": "Category not found."}, status=status.HTTP_404_NOT_FOUND)
+        category.delete()
+        return Response(status=status.HTTP_204_NO_CONTENT)
+
+
+class SkillListCreateView(APIView):
+    permission_classes = [IsPlatformAdmin]
+
+    def get(self, request):
+        return Response(SkillSerializer(Skill.objects.all(), many=True).data)
+
+    def post(self, request):
+        serializer = SkillSerializer(data=request.data)
+        if serializer.is_valid():
+            serializer.save()
+            return Response(serializer.data, status=status.HTTP_201_CREATED)
+        return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
+
+
+class SkillDetailView(APIView):
+    permission_classes = [IsPlatformAdmin]
+
+    def put(self, request, pk):
+        try:
+            skill = Skill.objects.get(pk=pk)
+        except Skill.DoesNotExist:
+            return Response({"detail": "Skill not found."}, status=status.HTTP_404_NOT_FOUND)
+        serializer = SkillSerializer(skill, data=request.data)
+        if serializer.is_valid():
+            serializer.save()
+            return Response(serializer.data)
+        return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
+
+    def delete(self, request, pk):
+        try:
+            skill = Skill.objects.get(pk=pk)
+        except Skill.DoesNotExist:
+            return Response({"detail": "Skill not found."}, status=status.HTTP_404_NOT_FOUND)
+        skill.delete()
+        return Response(status=status.HTTP_204_NO_CONTENT)

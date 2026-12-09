@@ -110,8 +110,8 @@ def get_exchange_rates(base_currency="INR"):
 
     except (requests.RequestException, ValueError):
         if cache:
-            # Do not use expired rates for a new conversion.
-            return None
+            # Keep conversions available during a provider outage using the last known rates.
+            return cache.data
         return None
 
 
@@ -183,9 +183,12 @@ def import_remotive_jobs(category=None, limit=50):
             name__iexact=category_name
         ).first() if category_name else None
 
-        published_at = parse_datetime(
-            item.get("publication_date", "")
-        )
+        published_at = parse_datetime(item.get("publication_date") or "")
+
+        url = item.get("url") or ""
+        if not url:
+            skipped_count += 1
+            continue
 
         ExternalJob.objects.create(
             source="remotive",

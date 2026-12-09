@@ -1,14 +1,18 @@
 
-from rest_framework.routers import DefaultRouter
+from django.urls import path
 
-from .views import JobViewSet
-
-router = DefaultRouter()
-
-router.register(
-    r"",
-    JobViewSet,
-    basename="job"
+from .views import (
+    CloseJobView,
+    JobDetailView,
+    JobListCreateView,
+    PublishJobView,
+    SimilarJobsView,
 )
 
-urlpatterns = router.urls
+urlpatterns = [
+    path("", JobListCreateView.as_view(), name="job-list-create"),
+    path("<int:pk>/", JobDetailView.as_view(), name="job-detail"),
+    path("<int:pk>/publish/", PublishJobView.as_view(), name="job-publish"),
+    path("<int:pk>/close/", CloseJobView.as_view(), name="job-close"),
+    path("<int:pk>/similar/", SimilarJobsView.as_view(), name="job-similar"),
+]

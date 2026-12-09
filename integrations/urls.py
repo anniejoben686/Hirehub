@@ -5,6 +5,7 @@ from .views import (
     ExternalJobListAPIView,
     CountriesAPIView,
     ExchangeRatesAPIView,
+    ImportRemotiveJobsAPIView,
 )
 
 urlpatterns = [
@@ -13,6 +14,7 @@ urlpatterns = [
         ExternalJobListAPIView.as_view(),
         name="external-jobs"
     ),
+    path("external-jobs/import/", ImportRemotiveJobsAPIView.as_view(), name="external-job-import"),
 
     path(
         "utils/countries/",

@@ -1,4 +1,5 @@
 from rest_framework.permissions import BasePermission, SAFE_METHODS
+from rest_framework.permissions import IsAuthenticated
 
 
 def get_user_role(user):
@@ -49,4 +50,13 @@ class IsRecruiterOrReadOnly(BasePermission):
             request.user.is_authenticated
             and get_user_role(request.user) in self.allowed_roles
             and obj.posted_by_id == request.user.id
+        )
+
+
+class IsPlatformAdmin(IsAuthenticated):
+    def has_permission(self, request, view):
+        return super().has_permission(request, view) and (
+            request.user.is_staff
+            or request.user.is_superuser
+            or get_user_role(request.user) == "admin"
         )

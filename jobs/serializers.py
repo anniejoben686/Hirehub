@@ -62,6 +62,7 @@ class JobSerializer(serializers.ModelSerializer):
             "status",
             "views_count",
             "created_at",
+            "updated_at",
         ]
 
         read_only_fields = [
@@ -70,11 +71,12 @@ class JobSerializer(serializers.ModelSerializer):
             "status",
             "views_count",
             "created_at",
+            "updated_at",
         ]
 
     def get_posted_by_name(self, obj):
         user = obj.posted_by
-        return user.get_full_name() or user.email
+        return f"{user.first_name} {user.last_name}".strip() or user.email
 
     def validate(self, attrs):
         salary_min = attrs.get(
@@ -162,4 +164,5 @@ class JobListSerializer(JobSerializer):
             "status",
             "views_count",
             "created_at",
+            "updated_at",
         ]

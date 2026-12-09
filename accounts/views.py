@@ -29,13 +29,13 @@ class CandidateRegistrationView(APIView):
 
             return Response(
                 {
-                    "message": "Candidate registered successfully",
+                    "message": "User registered successfully",
                     "user": {
                         "id": user.id,
                         "email": user.email,
                         "first_name": user.first_name,
                         "last_name": user.last_name,
-                        "role": user.role.name
+                        "role": user.role.name if user.role else None
                     }
                 },
                 status=status.HTTP_201_CREATED

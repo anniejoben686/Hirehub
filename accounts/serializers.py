@@ -4,7 +4,7 @@ from rest_framework_simplejwt.serializers import TokenObtainPairSerializer
 from rest_framework_simplejwt.tokens import RefreshToken
 from rest_framework_simplejwt.exceptions import TokenError
 
-from accounts.models import User, Role, CandidateProfile, Education
+from accounts.models import User, Role, Permission, CandidateProfile, Education
 
 
 class CandidateRegistrationSerializer(serializers.ModelSerializer):
@@ -110,3 +110,29 @@ class LogoutSerializer(serializers.Serializer):
             )
 
         return attrs
+
+class PermissionSerializer(serializers.ModelSerializer):
+
+    class Meta:
+        model = Permission
+        fields = [
+            "id",
+            "codename",
+            "name",
+            "module",
+        ]
+
+
+class RoleSerializer(serializers.ModelSerializer):
+
+    permissions = PermissionSerializer(many=True, read_only=True)
+
+    class Meta:
+        model = Role
+        fields = [
+            "id",
+            "name",
+            "description",
+            "permissions",
+            "is_system",
+        ]

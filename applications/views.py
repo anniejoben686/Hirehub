@@ -1,3 +1,352 @@
-from django.shortcuts import render
 
-# Create your views here.
+from rest_framework.views import APIView
+from rest_framework.response import Response
+from rest_framework import status
+
+from django.db import transaction
+from django.shortcuts import get_object_or_404
+
+from jobs.models import Job
+
+from .models import Application, ApplicationStatusHistory
+from .serializers import (
+    ApplicationSerializer,
+    ApplicationStatusHistorySerializer
+)
+
+from .permissions import (
+    IsCandidate,
+    IsRecruiter,
+    IsCandidateOrRecruiter,
+)
+
+
+# Allowed application status transitions
+ALLOWED_TRANSITIONS = {
+    "Applied": ["Screening", "Rejected"],
+    "Screening": ["Shortlisted", "Rejected"],
+    "Shortlisted": ["Interview", "Rejected"],
+    "Interview": ["Offered", "Rejected"],
+    "Offered": ["Hired", "Rejected"],
+    "Hired": [],
+    "Rejected": [],
+    "Withdrawn": []
+}
+
+VALID_STATUSES = [
+    "Applied",
+    "Screening",
+    "Shortlisted",
+    "Interview",
+    "Offered",
+    "Hired",
+    "Rejected",
+    "Withdrawn"
+]
+
+
+# Get applications belonging to the logged-in candidate
+class MyApplicationsView(APIView):
+
+    permission_classes = [IsCandidate]
+
+    def get(self, request):
+
+        applications = Application.objects.filter(
+            candidate=request.user
+        ).order_by("-applied_at")
+
+        serializer = ApplicationSerializer(
+            applications,
+            many=True
+        )
+
+        return Response(
+            serializer.data,
+            status=status.HTTP_200_OK
+        )
+
+
+# Get all applications for a particular job
+class JobApplicationsListView(APIView):
+
+    permission_classes = [IsRecruiter]
+
+    def get(self, request, job_id):
+
+        job = get_object_or_404(Job, id=job_id)
+
+        self.check_object_permissions(request, job)
+
+        applications = Application.objects.filter(
+            job=job
+        ).order_by("-applied_at")
+
+        serializer = ApplicationSerializer(
+            applications,
+            many=True
+        )
+
+        return Response(
+            serializer.data,
+            status=status.HTTP_200_OK
+        )
+
+
+# Get status history of an application
+class ApplicationHistoryView(APIView):
+
+    permission_classes = [IsCandidateOrRecruiter]
+
+    def get(self, request, pk):
+
+        application = get_object_or_404(
+            Application,
+            id=pk
+        )
+
+        self.check_object_permissions(request, application)
+
+        history = ApplicationStatusHistory.objects.filter(
+            application=application
+        ).order_by("-changed_at")
+
+        serializer = ApplicationStatusHistorySerializer(
+            history,
+            many=True
+        )
+
+        return Response(
+            serializer.data,
+            status=status.HTTP_200_OK
+        )
+
+
+# Withdraw an application
+class WithdrawApplicationView(APIView):
+
+    permission_classes = [IsCandidate]
+
+    def post(self, request, pk):
+
+        application = Application.objects.filter(
+            id=pk,
+            candidate=request.user
+        ).first()
+
+        if not application:
+            return Response(
+                {"error": "Application not found."},
+                status=status.HTTP_404_NOT_FOUND
+            )
+
+        if application.status in ["Offered", "Hired"]:
+            return Response(
+                {"error": "You cannot withdraw this application."},
+                status=status.HTTP_400_BAD_REQUEST
+            )
+
+        if application.status in ["Rejected", "Withdrawn"]:
+            return Response(
+                {"error": "This application cannot be withdrawn."},
+                status=status.HTTP_400_BAD_REQUEST
+            )
+
+        old_status = application.status
+
+        application.status = "Withdrawn"
+        application.save(update_fields=["status"])
+
+        ApplicationStatusHistory.objects.create(
+            application=application,
+            old_status=old_status,
+            new_status="Withdrawn",
+            changed_by=request.user,
+            note="Application withdrawn by candidate."
+        )
+
+        return Response(
+            {"message": "Application withdrawn successfully."},
+            status=status.HTTP_200_OK
+        )
+
+
+# Update application status
+class UpdateApplicationStatusView(APIView):
+
+    permission_classes = [IsRecruiter]
+
+    def patch(self, request, pk):
+
+        application = get_object_or_404(
+            Application,
+            id=pk
+        )
+
+        self.check_object_permissions(request, application)
+
+        new_status = request.data.get("status")
+
+        if not new_status:
+            return Response(
+                {"error": "Status is required."},
+                status=status.HTTP_400_BAD_REQUEST
+            )
+
+        if new_status not in VALID_STATUSES:
+            return Response(
+                {"error": "Invalid application status."},
+                status=status.HTTP_400_BAD_REQUEST
+            )
+
+        old_status = application.status
+
+        if new_status not in ALLOWED_TRANSITIONS[old_status]:
+            return Response(
+                {
+                    "error": (
+                        f"Cannot change status from "
+                        f"{old_status} to {new_status}."
+                    )
+                },
+                status=status.HTTP_400_BAD_REQUEST
+            )
+
+        application.status = new_status
+        application.save(update_fields=["status"])
+
+        ApplicationStatusHistory.objects.create(
+            application=application,
+            old_status=old_status,
+            new_status=new_status,
+            changed_by=request.user,
+            note=request.data.get("note", "")
+        )
+
+        return Response(
+            {
+                "message": "Application status updated successfully.",
+                "old_status": old_status,
+                "new_status": new_status
+            },
+            status=status.HTTP_200_OK
+        )
+
+
+# Bulk update application statuses
+class BulkUpdateApplicationStatusView(APIView):
+
+    permission_classes = [IsRecruiter]
+
+    def post(self, request, job_id):
+
+        job = get_object_or_404(
+            Job,
+            id=job_id
+        )
+
+        self.check_object_permissions(request, job)
+
+        application_ids = request.data.get("application_ids")
+        new_status = request.data.get("status")
+        note = request.data.get("note", "")
+
+        if not isinstance(application_ids, list) or not application_ids:
+            return Response(
+                {"error": "Application IDs are required."},
+                status=status.HTTP_400_BAD_REQUEST
+            )
+
+        if len(application_ids) != len(set(application_ids)):
+            return Response(
+                {"error": "Duplicate application IDs are not allowed."},
+                status=status.HTTP_400_BAD_REQUEST
+            )
+
+        if new_status not in VALID_STATUSES:
+            return Response(
+                {"error": "Invalid application status."},
+                status=status.HTTP_400_BAD_REQUEST
+            )
+
+        with transaction.atomic():
+
+            applications = list(
+                Application.objects.select_for_update().filter(
+                    job=job,
+                    id__in=application_ids
+                )
+            )
+
+            if len(applications) != len(application_ids):
+                return Response(
+                    {
+                        "error": (
+                            "One or more applications were not found "
+                            "for this job."
+                        )
+                    },
+                    status=status.HTTP_400_BAD_REQUEST
+                )
+
+            # Validate every application before updating any
+            for application in applications:
+
+                if new_status not in ALLOWED_TRANSITIONS[application.status]:
+                    return Response(
+                        {
+                            "error": (
+                                f"Cannot change application "
+                                f"{application.id} from "
+                                f"{application.status} to {new_status}."
+                            )
+                        },
+                        status=status.HTTP_400_BAD_REQUEST
+                    )
+
+            # Update all applications and create history
+            for application in applications:
+
+                old_status = application.status
+
+                application.status = new_status
+                application.save(update_fields=["status"])
+
+                ApplicationStatusHistory.objects.create(
+                    application=application,
+                    old_status=old_status,
+                    new_status=new_status,
+                    changed_by=request.user,
+                    note=note
+                )
+
+        return Response(
+            {
+                "message": "Applications updated successfully.",
+                "updated_count": len(applications),
+                "new_status": new_status
+            },
+            status=status.HTTP_200_OK
+        )
+
+
+# Get details of a single application
+class ApplicationDetailView(APIView):
+
+    permission_classes = [IsCandidateOrRecruiter]
+
+    def get(self, request, pk):
+
+        application = get_object_or_404(
+            Application,
+            id=pk
+        )
+
+        self.check_object_permissions(request, application)
+
+        serializer = ApplicationSerializer(application)
+
+        return Response(
+            serializer.data,
+            status=status.HTTP_200_OK
+        )

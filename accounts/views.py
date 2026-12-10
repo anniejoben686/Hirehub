@@ -179,16 +179,7 @@ class AdminPermissionListView(APIView):
 
 class AdminRoleCreateView(APIView):
 
-
-    def get_permissions(self):
-
-        if self.request.method == "PUT":
-            return [HasPermission("roles.update")()]
-
-        if self.request.method == "DELETE":
-            return [HasPermission("roles.delete")()]
-
-        return super().get_permissions()
+    permission_classes = [HasPermission("roles.create")]
 
     def post(self, request):
 
@@ -212,7 +203,15 @@ class AdminRoleCreateView(APIView):
 
 class AdminRoleDetailView(APIView):
 
-    permission_classes = [HasPermission("roles.update")]
+    def get_permissions(self):
+
+        if self.request.method == "PUT":
+            return [HasPermission("roles.update")()]
+
+        if self.request.method == "DELETE":
+            return [HasPermission("roles.delete")()]
+
+        return super().get_permissions()
 
     def put(self, request, pk):
 
@@ -347,6 +346,13 @@ class AdminUserRoleAssignmentView(APIView):
             )
 
         role = get_object_or_404(Role, id=role_id)
+
+        # Prevent changing the role of a platform superuser
+        if user.is_superuser and role.name != "ADMIN":
+            return Response(
+                {"error": "Cannot change the role of a platform superuser."},
+                status=status.HTTP_403_FORBIDDEN
+            )
 
         # Prevent removing the last active administrator
         if (

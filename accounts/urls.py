@@ -60,6 +60,18 @@ urlpatterns = [
         name="candidate-profile"
     ),
 
+    path(
+        "candidate/education/",
+        views.CandidateEducationListCreateView.as_view(),
+        name="candidate-education-list-create"
+    ),
+
+    path(
+        "candidate/education/<int:pk>/",
+        views.CandidateEducationDetailView.as_view(),
+        name="candidate-education-detail"
+    ),
+
     #refresh token
     path(
         "refresh/",

@@ -12,10 +12,11 @@ from accounts.serializers import (
     EmailLoginSerializer,
     LogoutSerializer,
     CandidateProfileSerializer,
+    EducationSerializer,
     RoleSerializer,
     PermissionSerializer,
 )
-from accounts.models import  User, CandidateProfile, Role, Permission
+from accounts.models import User, CandidateProfile, Role, Permission
 from accounts.permissions import HasPermission
 
 
@@ -386,5 +387,95 @@ class AdminUserRoleAssignmentView(APIView):
                     "role": user.role.name
                 }
             },
+            status=status.HTTP_200_OK
+        )
+
+
+class CandidateEducationListCreateView(APIView):
+
+    def get_permissions(self):
+        if self.request.method == "GET":
+            return [HasPermission("profile.view")()]
+
+        if self.request.method == "POST":
+            return [HasPermission("profile.update")()]
+
+        return super().get_permissions()
+
+    def get(self, request):
+        candidate = get_object_or_404(CandidateProfile, user=request.user)
+        education_records = candidate.education.all()
+        serializer = EducationSerializer(education_records, many=True)
+
+        return Response(serializer.data, status=status.HTTP_200_OK)
+
+    def post(self, request):
+        candidate = get_object_or_404(CandidateProfile, user=request.user)
+        serializer = EducationSerializer(data=request.data)
+
+        if serializer.is_valid():
+            serializer.save(candidate=candidate)
+            return Response(
+                {
+                    "message": "Education record created successfully",
+                    "education": serializer.data
+                },
+                status=status.HTTP_201_CREATED
+            )
+
+        return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
+
+
+class CandidateEducationDetailView(APIView):
+
+    def get_permissions(self):
+        if self.request.method == "GET":
+            return [HasPermission("profile.view")()]
+
+        if self.request.method in ["PUT", "PATCH", "DELETE"]:
+            return [HasPermission("profile.update")()]
+
+        return super().get_permissions()
+
+    def get_education(self, request, pk):
+        candidate = get_object_or_404(CandidateProfile, user=request.user)
+        return get_object_or_404(candidate.education, pk=pk)
+
+    def get(self, request, pk):
+        education = self.get_education(request, pk)
+        serializer = EducationSerializer(education)
+        return Response(serializer.data, status=status.HTTP_200_OK)
+
+    def put(self, request, pk):
+        return self.update(request, pk, partial=False)
+
+    def patch(self, request, pk):
+        return self.update(request, pk, partial=True)
+
+    def update(self, request, pk, partial):
+        education = self.get_education(request, pk)
+        serializer = EducationSerializer(
+            education,
+            data=request.data,
+            partial=partial
+        )
+
+        if serializer.is_valid():
+            serializer.save()
+            return Response(
+                {
+                    "message": "Education record updated successfully",
+                    "education": serializer.data
+                },
+                status=status.HTTP_200_OK
+            )
+
+        return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
+
+    def delete(self, request, pk):
+        education = self.get_education(request, pk)
+        education.delete()
+        return Response(
+            {"message": "Education record deleted successfully"},
             status=status.HTTP_200_OK
         )

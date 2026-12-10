@@ -1,6 +1,6 @@
 from rest_framework import serializers
 from django.utils.text import slugify
-from .models import Company
+from .models import Company, CompanyMember, CompanyInvite
 
 
 # Company Registration Serializer
@@ -122,3 +122,59 @@ class CompanyListSerializer(serializers.ModelSerializer):
             'status',
             'created_at'
         ]
+
+# Company Member Serializer
+class CompanyMemberSerializer(serializers.ModelSerializer):
+
+    email = serializers.EmailField(
+        source="user.email",
+        read_only=True
+    )
+
+    first_name = serializers.CharField(
+        source="user.first_name",
+        read_only=True
+    )
+
+    last_name = serializers.CharField(
+        source="user.last_name",
+        read_only=True
+    )
+
+    class Meta:
+        model = CompanyMember
+
+        fields = [
+            "id",
+            "email",
+            "first_name",
+            "last_name",
+            "role_in_company",
+            "joined_at"
+        ]
+
+class CompanyInviteSerializer(serializers.ModelSerializer):
+
+    class Meta:
+        model = CompanyInvite
+        fields = [
+            "id",
+            "email",
+            "role_in_company",
+            "status",
+            "expires_at",
+            "created_at",
+        ]
+        read_only_fields = [
+            "id",
+            "status",
+            "expires_at",
+            "created_at",
+        ]
+
+
+# Accept Company Invitation Serializer
+class AcceptCompanyInviteSerializer(serializers.Serializer):
+
+    token = serializers.UUIDField()
+

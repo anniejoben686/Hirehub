@@ -1,33 +1,30 @@
-"""
-URL configuration for hirehub project.
 
-The `urlpatterns` list routes URLs to views. For more information please see:
-    https://docs.djangoproject.com/en/6.1/topics/http/urls/
-Examples:
-Function views
-    1. Add an import:  from my_app import views
-    2. Add a URL to urlpatterns:  path('', views.home, name='home')
-Class-based views
-    1. Add an import:  from other_app.views import Home
-    2. Add a URL to urlpatterns:  path('', Home.as_view(), name='home')
-Including another URLconf
-    1. Import the include() function: from django.urls import include, path
-    2. Add a URL to urlpatterns:  path('blog/', include('blog.urls'))
-"""
 from django.contrib import admin
-from django.urls import path, include 
+from django.urls import path, include
 
 urlpatterns = [
-    path('admin/', admin.site.urls),
-    
+    path("admin/", admin.site.urls),
 
+    # Accounts
+   
+    # Auth alias used by the current account routes
     path("api/auth/", include("accounts.urls")),
+
+    # Companies
     path("api/companies/", include("companies.urls")),
+
+    # Jobs - Developer 3
     path("api/jobs/", include("jobs.urls")),
+    path("api/admin/", include("jobs.admin_urls")),
+
+    # Other modules
     path("api/applications/", include("applications.urls")),
     path("api/interviews/", include("interviews.urls")),
     path("api/messaging/", include("messaging.urls")),
     path("api/notifications/", include("notifications.urls")),
     path("api/moderation/", include("moderation.urls")),
+    # External integrations - Developer 3
+    path("api/", include("integrations.urls")),
+    # Namespaced alias for integrations clients
     path("api/integrations/", include("integrations.urls")),
 ]

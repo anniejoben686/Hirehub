@@ -20,6 +20,7 @@ urlpatterns = [
     # Other modules
     path("api/applications/", include("applications.urls")),
     path("api/interviews/", include("interviews.urls")),
+    path("api/offers/", include("interviews.offers_urls")),
     path("api/messaging/", include("messaging.urls")),
     path("api/notifications/", include("notifications.urls")),
     path("api/moderation/", include("moderation.urls")),

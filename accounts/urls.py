@@ -10,6 +10,43 @@ urlpatterns = [
         name="candidate-register"
     ),
 
+    #list all roles and their permissions
+    path(
+        "admin/roles/",
+        views.AdminRoleListView.as_view(),
+        name="admin-role-list"
+    ),
+
+    path(
+        "admin/permissions/",
+        views.AdminPermissionListView.as_view(),
+        name="admin-permission-list"
+    ),
+
+    path(
+        "admin/roles/create/",
+        views.AdminRoleCreateView.as_view(),
+        name="admin-role-create"
+    ),
+
+    path(
+        "admin/roles/<int:pk>/",
+        views.AdminRoleDetailView.as_view(),
+        name="admin-role-detail"
+    ),
+
+    path(
+        "admin/roles/<int:pk>/permissions/",
+        views.AdminRolePermissionView.as_view(),
+        name="admin-role-permissions"
+    ),
+
+    path(
+        "admin/users/<int:user_id>/role/",
+        views.AdminUserRoleAssignmentView.as_view(),
+        name="admin-user-role-assignment"
+    ),
+
     #login with email
     path(
         "login/",

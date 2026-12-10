@@ -5,14 +5,17 @@ from rest_framework.permissions import AllowAny
 from rest_framework_simplejwt.serializers import TokenRefreshSerializer
 from rest_framework_simplejwt.exceptions import TokenError
 from django.shortcuts import get_object_or_404
+from django.db import transaction
 
 from accounts.serializers import (
     CandidateRegistrationSerializer,
     EmailLoginSerializer,
     LogoutSerializer,
-    CandidateProfileSerializer
+    CandidateProfileSerializer,
+    RoleSerializer,
+    PermissionSerializer,
 )
-from accounts.models import CandidateProfile
+from accounts.models import  User, CandidateProfile, Role, Permission
 from accounts.permissions import HasPermission
 
 
@@ -141,5 +144,247 @@ class TokenRefreshView(APIView):
 
         return Response(
             serializer.validated_data,
+            status=status.HTTP_200_OK
+        )
+
+class AdminRoleListView(APIView):
+
+    permission_classes = [HasPermission("roles.view")]
+
+    def get(self, request):
+
+        roles = Role.objects.prefetch_related("permissions").all()
+
+        serializer = RoleSerializer(roles, many=True)
+
+        return Response(
+            serializer.data,
+            status=status.HTTP_200_OK
+        )
+
+class AdminPermissionListView(APIView):
+
+    permission_classes = [HasPermission("roles.view")]
+
+    def get(self, request):
+
+        permissions = Permission.objects.all().order_by("module", "codename")
+
+        serializer = PermissionSerializer(permissions, many=True)
+
+        return Response(
+            serializer.data,
+            status=status.HTTP_200_OK
+        )
+
+class AdminRoleCreateView(APIView):
+
+    permission_classes = [HasPermission("roles.create")]
+
+    def post(self, request):
+
+        serializer = RoleSerializer(data=request.data)
+
+        if serializer.is_valid():
+            serializer.save(is_system=False)
+
+            return Response(
+                {
+                    "message": "Role created successfully",
+                    "role": serializer.data
+                },
+                status=status.HTTP_201_CREATED
+            )
+
+        return Response(
+            serializer.errors,
+            status=status.HTTP_400_BAD_REQUEST
+        )
+
+class AdminRoleDetailView(APIView):
+
+    def get_permissions(self):
+
+        if self.request.method == "PUT":
+            return [HasPermission("roles.update")()]
+
+        if self.request.method == "DELETE":
+            return [HasPermission("roles.delete")()]
+
+        return super().get_permissions()
+
+    def put(self, request, pk):
+
+        role = get_object_or_404(Role, id=pk)
+
+        if role.is_system:
+            return Response(
+                {"error": "System roles cannot be modified."},
+                status=status.HTTP_403_FORBIDDEN
+            )
+
+        serializer = RoleSerializer(
+            role,
+            data=request.data,
+            partial=True
+        )
+
+        if serializer.is_valid():
+            serializer.save(is_system=False)
+
+            return Response(
+                {
+                    "message": "Role updated successfully",
+                    "role": serializer.data
+                },
+                status=status.HTTP_200_OK
+            )
+
+        return Response(
+            serializer.errors,
+            status=status.HTTP_400_BAD_REQUEST
+        )
+
+    def delete(self, request, pk):
+
+        role = get_object_or_404(Role, id=pk)
+
+        if role.is_system:
+            return Response(
+                {"error": "System roles cannot be deleted."},
+                status=status.HTTP_403_FORBIDDEN
+            )
+
+        if role.users.exists():
+            return Response(
+                {
+                    "error": "This role is assigned to users. "
+                            "Reassign those users before deleting it."
+                },
+                status=status.HTTP_400_BAD_REQUEST
+            )
+
+        role.delete()
+
+        return Response(
+            {"message": "Role deleted successfully"},
+            status=status.HTTP_200_OK
+        )
+
+class AdminRolePermissionView(APIView):
+
+    permission_classes = [HasPermission("roles.assign")]
+
+    def put(self, request, pk):
+
+        role = get_object_or_404(Role, id=pk)
+
+        if role.is_system:
+            return Response(
+                {"error": "System role permissions cannot be modified."},
+                status=status.HTTP_403_FORBIDDEN
+            )
+
+        permission_ids = request.data.get("permission_ids")
+
+        if not isinstance(permission_ids, list):
+            return Response(
+                {"error": "permission_ids must be a list."},
+                status=status.HTTP_400_BAD_REQUEST
+            )
+
+        if not all(
+            type(permission_id) is int and permission_id > 0
+            for permission_id in permission_ids
+        ):
+            return Response(
+                {"error": "All permission IDs must be positive integers."},
+                status=status.HTTP_400_BAD_REQUEST
+            )
+
+        if len(permission_ids) != len(set(permission_ids)):
+            return Response(
+                {"error": "Duplicate permission IDs are not allowed."},
+                status=status.HTTP_400_BAD_REQUEST
+            )
+
+        permissions = Permission.objects.filter(id__in=permission_ids)
+
+        if permissions.count() != len(permission_ids):
+            return Response(
+                {"error": "One or more permission IDs do not exist."},
+                status=status.HTTP_400_BAD_REQUEST
+            )
+
+        with transaction.atomic():
+            role.permissions.set(permissions)
+
+        serializer = RoleSerializer(role)
+
+        return Response(
+            {
+                "message": "Role permissions updated successfully",
+                "role": serializer.data
+            },
+            status=status.HTTP_200_OK
+        )
+
+class AdminUserRoleAssignmentView(APIView):
+
+    permission_classes = [HasPermission("roles.assign")]
+
+    def put(self, request, user_id):
+
+        user = get_object_or_404(User, id=user_id)
+
+        role_id = request.data.get("role_id")
+
+        if type(role_id) is not int or role_id <= 0:
+            return Response(
+                {"error": "A valid role_id is required."},
+                status=status.HTTP_400_BAD_REQUEST
+            )
+
+        role = get_object_or_404(Role, id=role_id)
+
+        # Prevent changing the role of a platform superuser
+        if user.is_superuser and role.name != "ADMIN":
+            return Response(
+                {"error": "Cannot change the role of a platform superuser."},
+                status=status.HTTP_403_FORBIDDEN
+            )
+
+        # Prevent removing the last active administrator
+        if (
+            user.is_active
+            and user.role
+            and user.role.name == "ADMIN"
+            and role.name != "ADMIN"
+        ):
+            active_admins = User.objects.filter(
+                role__name="ADMIN",
+                is_active=True
+            ).count()
+
+            if active_admins <= 1:
+                return Response(
+                    {
+                        "error": "Cannot remove the last active administrator."
+                    },
+                    status=status.HTTP_400_BAD_REQUEST
+                )
+
+        user.role = role
+        user.save(update_fields=["role"])
+
+        return Response(
+            {
+                "message": "User role assigned successfully.",
+                "user": {
+                    "id": user.id,
+                    "email": user.email,
+                    "role": user.role.name
+                }
+            },
             status=status.HTTP_200_OK
         )

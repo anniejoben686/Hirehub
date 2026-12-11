@@ -5,9 +5,7 @@ from django.core.validators import MinValueValidator
 from django.db import models
 from django.db.models import Q
 from django.utils import timezone
-
-
-class Category(models.Model):
+ class Category(models.Model):
     name = models.CharField(max_length=100, unique=True)
 
     class Meta:

@@ -1,6 +1,7 @@
 
 from django.contrib import admin
 from django.urls import path, include
+from companies.views import CompanyInviteAcceptView
 
 urlpatterns = [
     path("admin/", admin.site.urls),
@@ -27,4 +28,6 @@ urlpatterns = [
     path("api/", include("integrations.urls")),
     # Namespaced alias for integrations clients
     path("api/integrations/", include("integrations.urls")),
+
+    path("api/invites/accept/",CompanyInviteAcceptView.as_view(),name="accept-invitation"),
 ]

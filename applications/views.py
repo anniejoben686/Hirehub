@@ -2,8 +2,8 @@
 from rest_framework.views import APIView
 from rest_framework.response import Response
 from rest_framework import status
-
-from django.db import transaction
+from django.db import IntegrityError, transaction
+from django.utils import timezone
 from django.shortcuts import get_object_or_404
 
 from jobs.models import Job
@@ -66,6 +66,89 @@ class MyApplicationsView(APIView):
             status=status.HTTP_200_OK
         )
 
+
+
+class ApplyJobView(APIView):
+
+    permission_classes = [IsCandidate]
+
+    def post(self, request, job_id):
+
+        job = get_object_or_404(Job, id=job_id)
+
+        # Check whether the job is published
+        if job.status != Job.Status.PUBLISHED:
+            return Response(
+                {"error": "This job is not accepting applications."},
+                status=status.HTTP_400_BAD_REQUEST
+            )
+
+        # Check whether the deadline has passed
+        if job.deadline < timezone.localdate():
+            return Response(
+                {"error": "The application deadline has passed."},
+                status=status.HTTP_400_BAD_REQUEST
+            )
+
+        # Prevent duplicate applications
+        if Application.objects.filter(
+            job=job,
+            candidate=request.user
+        ).exists():
+            return Response(
+                {"error": "You have already applied for this job."},
+                status=status.HTTP_400_BAD_REQUEST
+            )
+
+        # Use uploaded resume, otherwise use profile resume
+        profile = getattr(request.user, "candidate_profile", None)
+
+        profile_resume = (
+            profile.resume
+            if profile and profile.resume
+            else None
+        )
+
+        uploaded_resume = request.FILES.get("resume")
+        resume = uploaded_resume or profile_resume
+
+        serializer = ApplicationSerializer(data=request.data)
+
+        if serializer.is_valid():
+
+            try:
+                with transaction.atomic():
+
+                    application = serializer.save(
+                        job=job,
+                        candidate=request.user,
+                        resume=resume
+                    )
+
+                    # Create initial application history
+                    ApplicationStatusHistory.objects.create(
+                        application=application,
+                        old_status="",
+                        new_status="Applied",
+                        changed_by=request.user,
+                        note="Application submitted."
+                    )
+
+            except IntegrityError:
+                return Response(
+                    {"error": "You have already applied for this job."},
+                    status=status.HTTP_400_BAD_REQUEST
+                )
+
+            return Response(
+                ApplicationSerializer(application).data,
+                status=status.HTTP_201_CREATED
+            )
+
+        return Response(
+            serializer.errors,
+            status=status.HTTP_400_BAD_REQUEST
+        )
 
 # Get all applications for a particular job
 class JobApplicationsListView(APIView):

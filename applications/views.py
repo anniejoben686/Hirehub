@@ -20,6 +20,8 @@ from .permissions import (
     IsCandidateOrRecruiter,
 )
 
+from .pagination import ApplicationPagination
+
 
 # Allowed application status transitions
 ALLOWED_TRANSITIONS = {
@@ -56,18 +58,24 @@ class MyApplicationsView(APIView):
             candidate=request.user
         ).order_by("-applied_at")
 
-        serializer = ApplicationSerializer(
+        paginator = ApplicationPagination()
+        page = paginator.paginate_queryset(
             applications,
+            request,
+            view=self
+        )
+
+        serializer = ApplicationSerializer(
+            page,
             many=True
         )
 
-        return Response(
-            serializer.data,
-            status=status.HTTP_200_OK
+        return paginator.get_paginated_response(
+            serializer.data
         )
 
 
-
+# Apply for a job
 class ApplyJobView(APIView):
 
     permission_classes = [IsCandidate]
@@ -150,6 +158,7 @@ class ApplyJobView(APIView):
             status=status.HTTP_400_BAD_REQUEST
         )
 
+
 # Get all applications for a particular job
 class JobApplicationsListView(APIView):
 
@@ -165,14 +174,20 @@ class JobApplicationsListView(APIView):
             job=job
         ).order_by("-applied_at")
 
-        serializer = ApplicationSerializer(
+        paginator = ApplicationPagination()
+        page = paginator.paginate_queryset(
             applications,
+            request,
+            view=self
+        )
+
+        serializer = ApplicationSerializer(
+            page,
             many=True
         )
 
-        return Response(
-            serializer.data,
-            status=status.HTTP_200_OK
+        return paginator.get_paginated_response(
+            serializer.data
         )
 
 
@@ -194,14 +209,20 @@ class ApplicationHistoryView(APIView):
             application=application
         ).order_by("-changed_at")
 
-        serializer = ApplicationStatusHistorySerializer(
+        paginator = ApplicationPagination()
+        page = paginator.paginate_queryset(
             history,
+            request,
+            view=self
+        )
+
+        serializer = ApplicationStatusHistorySerializer(
+            page,
             many=True
         )
 
-        return Response(
-            serializer.data,
-            status=status.HTTP_200_OK
+        return paginator.get_paginated_response(
+            serializer.data
         )
 
 

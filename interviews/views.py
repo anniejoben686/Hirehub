@@ -23,6 +23,7 @@ from .permissions import (
     IsCompanyInterviewer,
     IsCandidate
 )
+from .pagination import InterviewPagination
 
 
 # Schedule an interview for an application
@@ -132,14 +133,20 @@ class InterviewListView(APIView):
             application__job__company_id__in=company_ids
         ).order_by("scheduled_at")
 
-        serializer = InterviewSerializer(
+        paginator = InterviewPagination()
+        page = paginator.paginate_queryset(
             interviews,
+            request,
+            view=self
+        )
+
+        serializer = InterviewSerializer(
+            page,
             many=True
         )
 
-        return Response(
-            serializer.data,
-            status=status.HTTP_200_OK
+        return paginator.get_paginated_response(
+            serializer.data
         )
 
 
@@ -429,14 +436,20 @@ class MyOffersView(APIView):
             application__candidate=request.user
         ).order_by("-id")
 
-        serializer = OfferSerializer(
+        paginator = InterviewPagination()
+        page = paginator.paginate_queryset(
             offers,
+            request,
+            view=self
+        )
+
+        serializer = OfferSerializer(
+            page,
             many=True
         )
 
-        return Response(
-            serializer.data,
-            status=status.HTTP_200_OK
+        return paginator.get_paginated_response(
+            serializer.data
         )
 
 

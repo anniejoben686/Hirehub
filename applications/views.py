@@ -5,6 +5,11 @@ from rest_framework import status
 from django.db import IntegrityError, transaction
 from django.utils import timezone
 from django.shortcuts import get_object_or_404
+from django.db.models import Avg
+from django_filters.rest_framework import DjangoFilterBackend
+from rest_framework.filters import SearchFilter, OrderingFilter
+
+from .filters import ApplicationFilter
 
 from jobs.models import Job
 
@@ -160,6 +165,7 @@ class ApplyJobView(APIView):
 
 
 # Get all applications for a particular job
+
 class JobApplicationsListView(APIView):
 
     permission_classes = [IsRecruiter]
@@ -172,9 +178,33 @@ class JobApplicationsListView(APIView):
 
         applications = Application.objects.filter(
             job=job
+        ).annotate(
+            average_interview_rating=Avg(
+                "interviews__feedback__rating"
+            )
         ).order_by("-applied_at")
 
+        # Apply custom filters
+        filter_backend = DjangoFilterBackend()
+        applications = filter_backend.filter_queryset(
+            request, applications, self
+        )
+
+        # Search candidate name
+        search_backend = SearchFilter()
+        applications = search_backend.filter_queryset(
+            request, applications, self
+        )
+
+        # Apply ordering
+        ordering_backend = OrderingFilter()
+        applications = ordering_backend.filter_queryset(
+            request, applications, self
+        )
+
+        # Apply pagination
         paginator = ApplicationPagination()
+
         page = paginator.paginate_queryset(
             applications,
             request,
@@ -183,12 +213,24 @@ class JobApplicationsListView(APIView):
 
         serializer = ApplicationSerializer(
             page,
-            many=True
+            many=True,
+            context={"request": request}
         )
 
-        return paginator.get_paginated_response(
-            serializer.data
-        )
+        return paginator.get_paginated_response(serializer.data)
+
+    filterset_class = ApplicationFilter
+
+    search_fields = [
+        "candidate__first_name",
+        "candidate__last_name",
+    ]
+
+    ordering_fields = [
+        "applied_at",
+        "average_interview_rating",
+    ]
+
 
 
 # Get status history of an application

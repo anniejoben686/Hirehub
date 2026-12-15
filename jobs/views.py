@@ -330,8 +330,13 @@ class PublishJobView(APIView):
         if job.company.status != "VERIFIED":
 
             return Response(
-                {"error": "Only verified companies can publish jobs."},
-                status=status.HTTP_400_BAD_REQUEST
+                {
+                    "message": (
+                        "Your company is awaiting platform verification. "
+                        "Jobs can be published after an administrator verifies it."
+                    )
+                },
+                status=status.HTTP_403_FORBIDDEN
             )
 
         if job.status == "CLOSED":

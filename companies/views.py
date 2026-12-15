@@ -188,10 +188,7 @@ class CompanyVerificationView(APIView):
 # View Company Team Members
 class CompanyMemberListView(APIView):
 
-    permission_classes = [
-        HasPermission("team.view"),
-        IsCompanyAdmin
-    ]
+    permission_classes = [IsCompanyAdmin]
 
     def get(self, request):
 
@@ -217,10 +214,7 @@ class CompanyMemberListView(APIView):
 # Remove Company Member
 class CompanyMemberRemoveView(APIView):
 
-    permission_classes = [
-        HasPermission("team.remove"),
-        IsCompanyAdmin
-    ]
+    permission_classes = [IsCompanyAdmin]
 
     def delete(self, request, id):
 
@@ -264,10 +258,7 @@ class CompanyMemberRemoveView(APIView):
 # Send Company Invitation
 class CompanyInviteListCreateView(APIView):
 
-    permission_classes = [
-        HasPermission("team.invite"),
-        IsCompanyAdmin
-    ]
+    permission_classes = [IsCompanyAdmin]
 
     def get(self, request):
         membership = request.user.company_membership
@@ -393,6 +384,17 @@ class CompanyInviteAcceptView(APIView):
                 return Response(
                     {"message": "Invalid invitation token."},
                     status=status.HTTP_404_NOT_FOUND
+                )
+
+            if invitation.company.status != Company.Status.VERIFIED:
+                return Response(
+                    {
+                        "message": (
+                            "This company is awaiting platform verification. "
+                            "The invitation can be accepted after an administrator verifies it."
+                        )
+                    },
+                    status=status.HTTP_403_FORBIDDEN
                 )
 
             # Check invitation status

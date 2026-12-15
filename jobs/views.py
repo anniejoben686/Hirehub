@@ -18,7 +18,8 @@ from .serializers import (
 from .permissions import (
     IsRecruiterOrReadOnly,
     IsPlatformAdmin,
-    get_user_role,
+    get_company_membership,
+    can_manage_company_jobs,
 )
 from .filters import JobFilter
 from .pagination import JobPagination
@@ -29,43 +30,50 @@ from .pagination import JobPagination
 # --------------------------------------------------
 
 def visible_jobs(user):
+    """
+    Public users can see published jobs from verified companies.
+
+    Company Admins and Recruiters can also see all jobs
+    belonging to their own company.
+    """
 
     today = timezone.localdate()
 
     public_jobs = Job.objects.filter(
-        status="PUBLISHED"
+        status="PUBLISHED",
+        company__status="VERIFIED",
     ).filter(
         Q(deadline__isnull=True) |
         Q(deadline__gte=today)
     )
 
-    if user and user.is_authenticated:
+    queryset = public_jobs
 
-        role = get_user_role(user)
+    membership = get_company_membership(user)
 
-        if role in ["recruiter", "company_admin"]:
+    if membership and membership.role_in_company in [
+        "ADMIN",
+        "RECRUITER",
+    ]:
+        company_jobs = Job.objects.filter(
+            company_id=membership.company_id
+        )
 
-            own_jobs = Job.objects.filter(
-                posted_by=user
-            )
-
-            queryset = (
-                public_jobs | own_jobs
-            ).distinct()
-
-        else:
-            queryset = public_jobs
-
-    else:
-        queryset = public_jobs
+        queryset = (public_jobs | company_jobs).distinct()
 
     return queryset.select_related(
         "company",
         "posted_by",
-        "category"
+        "category",
     ).prefetch_related(
-        "skills"
+        "skills",
     )
+
+
+def can_manage_job(user, job):
+    """Check whether the user can manage this job's company."""
+
+    return can_manage_company_jobs(user, job.company)
 
 
 # --------------------------------------------------
@@ -80,10 +88,9 @@ class JobListCreateView(APIView):
 
         queryset = visible_jobs(request.user)
 
-        # Apply custom filters
         job_filter = JobFilter(
             request.query_params,
-            queryset=queryset
+            queryset=queryset,
         )
 
         queryset = job_filter.qs
@@ -92,7 +99,6 @@ class JobListCreateView(APIView):
         search_query = request.query_params.get("search")
 
         if search_query:
-
             queryset = queryset.filter(
                 Q(title__icontains=search_query) |
                 Q(description__icontains=search_query) |
@@ -101,22 +107,20 @@ class JobListCreateView(APIView):
                 Q(skills__name__icontains=search_query)
             ).distinct()
 
-        # Status filtering for recruiters and company admins
+        # Status filtering for company members
         requested_status = request.query_params.get("status")
+        membership = get_company_membership(request.user)
 
-        if requested_status and get_user_role(request.user) in [
-            "recruiter",
-            "company_admin"
-        ]:
-
-            queryset = queryset.filter(
-                status=requested_status.upper()
-            )
+        if requested_status and membership:
+            if membership.role_in_company in ["ADMIN", "RECRUITER"]:
+                queryset = queryset.filter(
+                    status=requested_status.upper()
+                )
 
         # Ordering
         ordering = request.query_params.get(
             "ordering",
-            "-created_at"
+            "-created_at",
         )
 
         allowed_ordering = [
@@ -142,12 +146,12 @@ class JobListCreateView(APIView):
 
         page = paginator.paginate_queryset(
             queryset,
-            request
+            request,
         )
 
         serializer = JobListSerializer(
             page,
-            many=True
+            many=True,
         )
 
         return paginator.get_paginated_response(
@@ -156,11 +160,23 @@ class JobListCreateView(APIView):
 
     def post(self, request):
 
-        serializer = JobSerializer(
-            data=request.data
-        )
+        serializer = JobSerializer(data=request.data)
 
         if serializer.is_valid():
+
+            company = serializer.validated_data.get("company")
+
+            # Check company membership again using validated data.
+            if not can_manage_company_jobs(request.user, company):
+                return Response(
+                    {
+                        "error": (
+                            "You can create jobs only for your own "
+                            "company as a Company Admin or Recruiter."
+                        )
+                    },
+                    status=status.HTTP_403_FORBIDDEN,
+                )
 
             job = serializer.save(
                 posted_by=request.user
@@ -168,12 +184,12 @@ class JobListCreateView(APIView):
 
             return Response(
                 JobSerializer(job).data,
-                status=status.HTTP_201_CREATED
+                status=status.HTTP_201_CREATED,
             )
 
         return Response(
             serializer.errors,
-            status=status.HTTP_400_BAD_REQUEST
+            status=status.HTTP_400_BAD_REQUEST,
         )
 
 
@@ -189,27 +205,25 @@ class JobDetailView(APIView):
 
         return get_object_or_404(
             visible_jobs(user),
-            pk=pk
+            pk=pk,
         )
 
     def get(self, request, pk):
 
         job = self.get_object(
             pk,
-            request.user
+            request.user,
         )
 
-        # Increase views except when the job owner views it
-        if (
-            job.status == "PUBLISHED"
-            and job.posted_by_id != request.user.id
-        ):
+        # Increase views except when a company member views
+        # their own company's job.
+        if job.status == "PUBLISHED":
+            if not can_manage_job(request.user, job):
+                Job.objects.filter(pk=job.pk).update(
+                    views_count=F("views_count") + 1
+                )
 
-            Job.objects.filter(pk=job.pk).update(
-                views_count=F("views_count") + 1
-            )
-
-            job.refresh_from_db()
+                job.refresh_from_db()
 
         serializer = JobSerializer(job)
 
@@ -219,22 +233,33 @@ class JobDetailView(APIView):
 
         job = self.get_object(
             pk,
-            request.user
+            request.user,
         )
 
-        if job.posted_by_id != request.user.id:
-
+        if not can_manage_job(request.user, job):
             return Response(
-                {"error": "You cannot update this job."},
-                status=status.HTTP_403_FORBIDDEN
+                {"error": "You cannot update this company's job."},
+                status=status.HTTP_403_FORBIDDEN,
             )
 
         serializer = JobSerializer(
             job,
-            data=request.data
+            data=request.data,
         )
 
         if serializer.is_valid():
+
+            # Do not allow moving a job to another company.
+            new_company = serializer.validated_data.get(
+                "company",
+                job.company,
+            )
+
+            if new_company.id != job.company_id:
+                return Response(
+                    {"error": "You cannot move a job to another company."},
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
 
             serializer.save()
 
@@ -242,30 +267,40 @@ class JobDetailView(APIView):
 
         return Response(
             serializer.errors,
-            status=status.HTTP_400_BAD_REQUEST
+            status=status.HTTP_400_BAD_REQUEST,
         )
 
     def patch(self, request, pk):
 
         job = self.get_object(
             pk,
-            request.user
+            request.user,
         )
 
-        if job.posted_by_id != request.user.id:
-
+        if not can_manage_job(request.user, job):
             return Response(
-                {"error": "You cannot update this job."},
-                status=status.HTTP_403_FORBIDDEN
+                {"error": "You cannot update this company's job."},
+                status=status.HTTP_403_FORBIDDEN,
             )
 
         serializer = JobSerializer(
             job,
             data=request.data,
-            partial=True
+            partial=True,
         )
 
         if serializer.is_valid():
+
+            new_company = serializer.validated_data.get(
+                "company",
+                job.company,
+            )
+
+            if new_company.id != job.company_id:
+                return Response(
+                    {"error": "You cannot move a job to another company."},
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
 
             serializer.save()
 
@@ -273,28 +308,27 @@ class JobDetailView(APIView):
 
         return Response(
             serializer.errors,
-            status=status.HTTP_400_BAD_REQUEST
+            status=status.HTTP_400_BAD_REQUEST,
         )
 
     def delete(self, request, pk):
 
         job = self.get_object(
             pk,
-            request.user
+            request.user,
         )
 
-        if job.posted_by_id != request.user.id:
-
+        if not can_manage_job(request.user, job):
             return Response(
-                {"error": "You cannot delete this job."},
-                status=status.HTTP_403_FORBIDDEN
+                {"error": "You cannot delete this company's job."},
+                status=status.HTTP_403_FORBIDDEN,
             )
 
         job.delete()
 
         return Response(
             {"message": "Job deleted successfully."},
-            status=status.HTTP_200_OK
+            status=status.HTTP_200_OK,
         )
 
 
@@ -309,36 +343,37 @@ class PublishJobView(APIView):
     def post(self, request, pk):
 
         job = get_object_or_404(
-            Job,
-            pk=pk
+            Job.objects.select_related("company"),
+            pk=pk,
         )
 
-        if job.posted_by_id != request.user.id:
-
+        if not can_manage_job(request.user, job):
             return Response(
-                {"error": "You cannot publish this job."},
-                status=status.HTTP_403_FORBIDDEN
-            )
-
-        if job.deadline and job.deadline < timezone.localdate():
-
-            return Response(
-                {"error": "Cannot publish a job with an expired deadline."},
-                status=status.HTTP_400_BAD_REQUEST
+                {
+                    "error": (
+                        "Only this company's Company Admin or Recruiter "
+                        "can publish this job."
+                    )
+                },
+                status=status.HTTP_403_FORBIDDEN,
             )
 
         if job.company.status != "VERIFIED":
-
             return Response(
                 {"error": "Only verified companies can publish jobs."},
-                status=status.HTTP_400_BAD_REQUEST
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        if job.deadline and job.deadline < timezone.localdate():
+            return Response(
+                {"error": "Cannot publish a job with an expired deadline."},
+                status=status.HTTP_400_BAD_REQUEST,
             )
 
         if job.status == "CLOSED":
-
             return Response(
                 {"error": "A closed job cannot be published."},
-                status=status.HTTP_400_BAD_REQUEST
+                status=status.HTTP_400_BAD_REQUEST,
             )
 
         job.status = "PUBLISHED"
@@ -347,9 +382,9 @@ class PublishJobView(APIView):
         return Response(
             {
                 "message": "Job published successfully.",
-                "job": JobSerializer(job).data
+                "job": JobSerializer(job).data,
             },
-            status=status.HTTP_200_OK
+            status=status.HTTP_200_OK,
         )
 
 
@@ -364,22 +399,25 @@ class CloseJobView(APIView):
     def post(self, request, pk):
 
         job = get_object_or_404(
-            Job,
-            pk=pk
+            Job.objects.select_related("company"),
+            pk=pk,
         )
 
-        if job.posted_by_id != request.user.id:
-
+        if not can_manage_job(request.user, job):
             return Response(
-                {"error": "You cannot close this job."},
-                status=status.HTTP_403_FORBIDDEN
+                {
+                    "error": (
+                        "Only this company's Company Admin or Recruiter "
+                        "can close this job."
+                    )
+                },
+                status=status.HTTP_403_FORBIDDEN,
             )
 
         if job.status == "CLOSED":
-
             return Response(
                 {"message": "Job is already closed."},
-                status=status.HTTP_200_OK
+                status=status.HTTP_200_OK,
             )
 
         job.status = "CLOSED"
@@ -391,9 +429,9 @@ class CloseJobView(APIView):
         return Response(
             {
                 "message": "Job closed successfully.",
-                "job": JobSerializer(job).data
+                "job": JobSerializer(job).data,
             },
-            status=status.HTTP_200_OK
+            status=status.HTTP_200_OK,
         )
 
 
@@ -408,8 +446,8 @@ class SimilarJobsView(APIView):
     def get(self, request, pk):
 
         job = get_object_or_404(
-            Job,
-            pk=pk
+            visible_jobs(request.user),
+            pk=pk,
         )
 
         queryset = visible_jobs(request.user).exclude(
@@ -417,14 +455,11 @@ class SimilarJobsView(APIView):
         )
 
         if job.category_id:
-
             queryset = queryset.filter(
                 Q(category=job.category) |
                 Q(skills__in=job.skills.all())
             ).distinct()
-
         else:
-
             queryset = queryset.filter(
                 skills__in=job.skills.all()
             ).distinct()
@@ -433,12 +468,12 @@ class SimilarJobsView(APIView):
 
         page = paginator.paginate_queryset(
             queryset,
-            request
+            request,
         )
 
         serializer = JobListSerializer(
             page,
-            many=True
+            many=True,
         )
 
         return paginator.get_paginated_response(
@@ -460,7 +495,7 @@ class CategoryListCreateView(APIView):
 
         serializer = CategorySerializer(
             categories,
-            many=True
+            many=True,
         )
 
         return Response(serializer.data)
@@ -468,7 +503,7 @@ class CategoryListCreateView(APIView):
     def post(self, request):
 
         serializer = CategorySerializer(
-            data=request.data
+            data=request.data,
         )
 
         if serializer.is_valid():
@@ -477,12 +512,12 @@ class CategoryListCreateView(APIView):
 
             return Response(
                 serializer.data,
-                status=status.HTTP_201_CREATED
+                status=status.HTTP_201_CREATED,
             )
 
         return Response(
             serializer.errors,
-            status=status.HTTP_400_BAD_REQUEST
+            status=status.HTTP_400_BAD_REQUEST,
         )
 
 
@@ -498,7 +533,7 @@ class CategoryDetailView(APIView):
 
         return get_object_or_404(
             Category,
-            pk=pk
+            pk=pk,
         )
 
     def get(self, request, pk):
@@ -515,7 +550,7 @@ class CategoryDetailView(APIView):
 
         serializer = CategorySerializer(
             category,
-            data=request.data
+            data=request.data,
         )
 
         if serializer.is_valid():
@@ -526,7 +561,7 @@ class CategoryDetailView(APIView):
 
         return Response(
             serializer.errors,
-            status=status.HTTP_400_BAD_REQUEST
+            status=status.HTTP_400_BAD_REQUEST,
         )
 
     def patch(self, request, pk):
@@ -536,7 +571,7 @@ class CategoryDetailView(APIView):
         serializer = CategorySerializer(
             category,
             data=request.data,
-            partial=True
+            partial=True,
         )
 
         if serializer.is_valid():
@@ -547,7 +582,7 @@ class CategoryDetailView(APIView):
 
         return Response(
             serializer.errors,
-            status=status.HTTP_400_BAD_REQUEST
+            status=status.HTTP_400_BAD_REQUEST,
         )
 
     def delete(self, request, pk):
@@ -558,7 +593,7 @@ class CategoryDetailView(APIView):
 
         return Response(
             {"message": "Category deleted successfully."},
-            status=status.HTTP_200_OK
+            status=status.HTTP_200_OK,
         )
 
 
@@ -576,7 +611,7 @@ class SkillListCreateView(APIView):
 
         serializer = SkillSerializer(
             skills,
-            many=True
+            many=True,
         )
 
         return Response(serializer.data)
@@ -584,7 +619,7 @@ class SkillListCreateView(APIView):
     def post(self, request):
 
         serializer = SkillSerializer(
-            data=request.data
+            data=request.data,
         )
 
         if serializer.is_valid():
@@ -593,12 +628,12 @@ class SkillListCreateView(APIView):
 
             return Response(
                 serializer.data,
-                status=status.HTTP_201_CREATED
+                status=status.HTTP_201_CREATED,
             )
 
         return Response(
             serializer.errors,
-            status=status.HTTP_400_BAD_REQUEST
+            status=status.HTTP_400_BAD_REQUEST,
         )
 
 
@@ -614,7 +649,7 @@ class SkillDetailView(APIView):
 
         return get_object_or_404(
             Skill,
-            pk=pk
+            pk=pk,
         )
 
     def get(self, request, pk):
@@ -631,7 +666,7 @@ class SkillDetailView(APIView):
 
         serializer = SkillSerializer(
             skill,
-            data=request.data
+            data=request.data,
         )
 
         if serializer.is_valid():
@@ -642,7 +677,7 @@ class SkillDetailView(APIView):
 
         return Response(
             serializer.errors,
-            status=status.HTTP_400_BAD_REQUEST
+            status=status.HTTP_400_BAD_REQUEST,
         )
 
     def patch(self, request, pk):
@@ -652,7 +687,7 @@ class SkillDetailView(APIView):
         serializer = SkillSerializer(
             skill,
             data=request.data,
-            partial=True
+            partial=True,
         )
 
         if serializer.is_valid():
@@ -663,7 +698,7 @@ class SkillDetailView(APIView):
 
         return Response(
             serializer.errors,
-            status=status.HTTP_400_BAD_REQUEST
+            status=status.HTTP_400_BAD_REQUEST,
         )
 
     def delete(self, request, pk):
@@ -674,5 +709,5 @@ class SkillDetailView(APIView):
 
         return Response(
             {"message": "Skill deleted successfully."},
-            status=status.HTTP_200_OK
+            status=status.HTTP_200_OK,
         )

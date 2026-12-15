@@ -1,7 +1,9 @@
+
 from django.utils import timezone
 from rest_framework import serializers
 
 from .models import Job, Category, Skill
+from integrations.services import is_valid_country_code
 
 
 class CategorySerializer(serializers.ModelSerializer):
@@ -83,6 +85,7 @@ class JobSerializer(serializers.ModelSerializer):
             "salary_min",
             getattr(self.instance, "salary_min", None)
         )
+
         salary_max = attrs.get(
             "salary_max",
             getattr(self.instance, "salary_max", None)
@@ -135,7 +138,21 @@ class JobSerializer(serializers.ModelSerializer):
         )
 
         if country_code:
-            attrs["country_code"] = country_code.upper()
+            country_code = country_code.upper()
+
+            try:
+                if not is_valid_country_code(country_code):
+                    raise serializers.ValidationError({
+                        "country_code": "Enter a valid country code, such as IN or US."
+                    })
+            except serializers.ValidationError:
+                raise
+            except Exception:
+                raise serializers.ValidationError({
+                    "country_code": "Country validation is temporarily unavailable. Please try again."
+                })
+
+            attrs["country_code"] = country_code
 
         return attrs
 

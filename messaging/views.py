@@ -8,6 +8,7 @@ from companies.models import CompanyMember
 
 from .models import Conversation, Message
 from .serializers import ConversationSerializer, MessageSerializer
+from .pagination import MessagePagination
 
 
 # List conversations of logged-in candidate or company recruiter
@@ -29,14 +30,20 @@ class ConversationListView(APIView):
 
         conversations = conversations.distinct().order_by("-created_at")
 
-        serializer = ConversationSerializer(
+        paginator = MessagePagination()
+        page = paginator.paginate_queryset(
             conversations,
+            request,
+            view=self
+        )
+
+        serializer = ConversationSerializer(
+            page,
             many=True
         )
 
-        return Response(
-            serializer.data,
-            status=status.HTTP_200_OK
+        return paginator.get_paginated_response(
+            serializer.data
         )
 
 
@@ -89,14 +96,20 @@ class ConversationMessagesView(APIView):
             conversation=conversation
         ).order_by("sent_at")
 
-        serializer = MessageSerializer(
+        paginator = MessagePagination()
+        page = paginator.paginate_queryset(
             messages,
+            request,
+            view=self
+        )
+
+        serializer = MessageSerializer(
+            page,
             many=True
         )
 
-        return Response(
-            serializer.data,
-            status=status.HTTP_200_OK
+        return paginator.get_paginated_response(
+            serializer.data
         )
 
     # Send a message in a conversation

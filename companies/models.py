@@ -1,6 +1,11 @@
+import uuid
+from datetime import timedelta
 from django.db import models
 from django.conf import settings
+from django.utils import timezone
 
+def invitation_expiry():
+    return timezone.now() + timedelta(days=7)
 
 class Company(models.Model):
 
@@ -83,3 +88,50 @@ class CompanyMember(models.Model):
 
     def __str__(self):
         return f"{self.user} - {self.company} ({self.role_in_company})"
+
+class CompanyInvite(models.Model):
+
+    class Status(models.TextChoices):
+        PENDING = "PENDING", "Pending"
+        ACCEPTED = "ACCEPTED", "Accepted"
+        EXPIRED = "EXPIRED", "Expired"
+
+    company = models.ForeignKey(
+        Company,
+        on_delete=models.CASCADE,
+        related_name="invitations"
+    )
+
+    email = models.EmailField()
+
+    role_in_company = models.CharField(
+        max_length=20,
+        choices=[
+            (CompanyMember.Role.RECRUITER, "Recruiter"),
+            (CompanyMember.Role.INTERVIEWER, "Interviewer"),
+        ]
+    )
+
+    token = models.UUIDField(
+        default=uuid.uuid4,
+        unique=True,
+        editable=False
+    )
+
+    status = models.CharField(
+        max_length=20,
+        choices=Status.choices,
+        default=Status.PENDING
+    )
+
+    expires_at = models.DateTimeField(
+        default=invitation_expiry
+    )
+
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["-created_at"]
+
+    def __str__(self):
+        return f"{self.email} - {self.company} ({self.status})"

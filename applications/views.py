@@ -2,9 +2,14 @@
 from rest_framework.views import APIView
 from rest_framework.response import Response
 from rest_framework import status
-
-from django.db import transaction
+from django.db import IntegrityError, transaction
+from django.utils import timezone
 from django.shortcuts import get_object_or_404
+from django.db.models import Avg
+from django_filters.rest_framework import DjangoFilterBackend
+from rest_framework.filters import SearchFilter, OrderingFilter
+
+from .filters import ApplicationFilter
 
 from jobs.models import Job
 
@@ -19,6 +24,8 @@ from .permissions import (
     IsRecruiter,
     IsCandidateOrRecruiter,
 )
+
+from .pagination import ApplicationPagination
 
 
 # Allowed application status transitions
@@ -56,18 +63,109 @@ class MyApplicationsView(APIView):
             candidate=request.user
         ).order_by("-applied_at")
 
-        serializer = ApplicationSerializer(
+        paginator = ApplicationPagination()
+        page = paginator.paginate_queryset(
             applications,
+            request,
+            view=self
+        )
+
+        serializer = ApplicationSerializer(
+            page,
             many=True
         )
 
+        return paginator.get_paginated_response(
+            serializer.data
+        )
+
+
+# Apply for a job
+class ApplyJobView(APIView):
+
+    permission_classes = [IsCandidate]
+
+    def post(self, request, job_id):
+
+        job = get_object_or_404(Job, id=job_id)
+
+        # Check whether the job is published
+        if job.status != Job.Status.PUBLISHED:
+            return Response(
+                {"error": "This job is not accepting applications."},
+                status=status.HTTP_400_BAD_REQUEST
+            )
+
+        # Check whether the deadline has passed
+        if job.deadline < timezone.localdate():
+            return Response(
+                {"error": "The application deadline has passed."},
+                status=status.HTTP_400_BAD_REQUEST
+            )
+
+        # Prevent duplicate applications
+        if Application.objects.filter(
+            job=job,
+            candidate=request.user
+        ).exists():
+            return Response(
+                {"error": "You have already applied for this job."},
+                status=status.HTTP_400_BAD_REQUEST
+            )
+
+        # Use uploaded resume, otherwise use profile resume
+        profile = getattr(request.user, "candidate_profile", None)
+
+        profile_resume = (
+            profile.resume
+            if profile and profile.resume
+            else None
+        )
+
+        uploaded_resume = request.FILES.get("resume")
+        resume = uploaded_resume or profile_resume
+
+        serializer = ApplicationSerializer(data=request.data)
+
+        if serializer.is_valid():
+
+            try:
+                with transaction.atomic():
+
+                    application = serializer.save(
+                        job=job,
+                        candidate=request.user,
+                        resume=resume
+                    )
+
+                    # Create initial application history
+                    ApplicationStatusHistory.objects.create(
+                        application=application,
+                        old_status="",
+                        new_status="Applied",
+                        changed_by=request.user,
+                        note="Application submitted."
+                    )
+
+            except IntegrityError:
+                return Response(
+                    {"error": "You have already applied for this job."},
+                    status=status.HTTP_400_BAD_REQUEST
+                )
+
+            return Response(
+                ApplicationSerializer(application).data,
+                status=status.HTTP_201_CREATED
+            )
+
         return Response(
-            serializer.data,
-            status=status.HTTP_200_OK
+            serializer.errors,
+            status=status.HTTP_400_BAD_REQUEST
         )
 
 
 # Get all applications for a particular job
+
 class JobApplicationsListView(APIView):
 
     permission_classes = [IsRecruiter]
@@ -80,17 +178,59 @@ class JobApplicationsListView(APIView):
 
         applications = Application.objects.filter(
             job=job
+        ).annotate(
+            average_interview_rating=Avg(
+                "interviews__feedback__rating"
+            )
         ).order_by("-applied_at")
 
-        serializer = ApplicationSerializer(
-            applications,
-            many=True
+        # Apply custom filters
+        filter_backend = DjangoFilterBackend()
+        applications = filter_backend.filter_queryset(
+            request, applications, self
         )
 
-        return Response(
-            serializer.data,
-            status=status.HTTP_200_OK
+        # Search candidate name
+        search_backend = SearchFilter()
+        applications = search_backend.filter_queryset(
+            request, applications, self
         )
+
+        # Apply ordering
+        ordering_backend = OrderingFilter()
+        applications = ordering_backend.filter_queryset(
+            request, applications, self
+        )
+
+        # Apply pagination
+        paginator = ApplicationPagination()
+
+        page = paginator.paginate_queryset(
+            applications,
+            request,
+            view=self
+        )
+
+        serializer = ApplicationSerializer(
+            page,
+            many=True,
+            context={"request": request}
+        )
+
+        return paginator.get_paginated_response(serializer.data)
+
+    filterset_class = ApplicationFilter
+
+    search_fields = [
+        "candidate__first_name",
+        "candidate__last_name",
+    ]
+
+    ordering_fields = [
+        "applied_at",
+        "average_interview_rating",
+    ]
+
 
 
 # Get status history of an application
@@ -111,14 +251,20 @@ class ApplicationHistoryView(APIView):
             application=application
         ).order_by("-changed_at")
 
-        serializer = ApplicationStatusHistorySerializer(
+        paginator = ApplicationPagination()
+        page = paginator.paginate_queryset(
             history,
+            request,
+            view=self
+        )
+
+        serializer = ApplicationStatusHistorySerializer(
+            page,
             many=True
         )
 
-        return Response(
-            serializer.data,
-            status=status.HTTP_200_OK
+        return paginator.get_paginated_response(
+            serializer.data
         )
 
 

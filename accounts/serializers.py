@@ -13,13 +13,7 @@ class CandidateRegistrationSerializer(serializers.ModelSerializer):
         write_only=True,
         min_length=8
     )
-
-    role = serializers.SlugRelatedField(
-        slug_field="name",
-        queryset=Role.objects.filter(name="CANDIDATE"),
-        required=False,
-        allow_null=True
-    )
+    is_candidate = serializers.BooleanField(write_only=True, required=True)
 
     class Meta:
         model = User
@@ -30,22 +24,41 @@ class CandidateRegistrationSerializer(serializers.ModelSerializer):
             "first_name",
             "last_name",
             "phone",
-            "role",
+            "is_candidate",
         ]
+
+    def to_internal_value(self, data):
+        """Reject attempts to choose a role through public registration."""
+        if hasattr(data, "keys"):
+            injected_fields = {"role", "role_id", "roleId"}.intersection(
+                data.keys()
+            )
+            if injected_fields:
+                raise serializers.ValidationError({
+                    field: "Roles cannot be assigned during public registration."
+                    for field in sorted(injected_fields)
+                })
+
+        return super().to_internal_value(data)
 
     @transaction.atomic
     def create(self, validated_data):
 
         password = validated_data.pop("password")
-
-        role = validated_data.get("role")
+        is_candidate = validated_data.pop("is_candidate")
+        role = (
+            Role.objects.get(name="CANDIDATE")
+            if is_candidate
+            else None
+        )
 
         user = User.objects.create_user(
             password=password,
+            role=role,
             **validated_data
         )
 
-        if role and role.name == "CANDIDATE":
+        if is_candidate:
             CandidateProfile.objects.create(user=user)
 
         return user
@@ -152,4 +165,25 @@ class RoleSerializer(serializers.ModelSerializer):
             "description",
             "permissions",
             "is_system",
+        ]
+
+
+class AdminUserListSerializer(serializers.ModelSerializer):
+
+    role = serializers.CharField(
+        source="role.name",
+        read_only=True,
+        allow_null=True,
+    )
+
+    class Meta:
+        model = User
+        fields = [
+            "id",
+            "email",
+            "first_name",
+            "last_name",
+            "role",
+            "is_active",
+            "date_joined",
         ]

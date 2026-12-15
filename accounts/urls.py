@@ -42,6 +42,12 @@ urlpatterns = [
     ),
 
     path(
+        "admin/users/",
+        views.AdminUserListView.as_view(),
+        name="admin-user-list"
+    ),
+
+    path(
         "admin/users/<int:user_id>/role/",
         views.AdminUserRoleAssignmentView.as_view(),
         name="admin-user-role-assignment"

@@ -13,11 +13,12 @@ from accounts.serializers import (
     LogoutSerializer,
     CandidateProfileSerializer,
     EducationSerializer,
+    AdminUserListSerializer,
     RoleSerializer,
     PermissionSerializer,
 )
 from accounts.models import User, CandidateProfile, Role, Permission
-from accounts.permissions import HasPermission
+from accounts.permissions import HasPermission, HasRolePermission
 
 
 class CandidateRegistrationView(APIView):
@@ -202,6 +203,17 @@ class AdminRoleCreateView(APIView):
             status=status.HTTP_400_BAD_REQUEST
         )
 
+
+class AdminUserListView(APIView):
+
+    permission_classes = [HasRolePermission("ADMIN", "users.view")]
+
+    def get(self, request):
+        users = User.objects.select_related("role").order_by("id")
+        serializer = AdminUserListSerializer(users, many=True)
+
+        return Response(serializer.data, status=status.HTTP_200_OK)
+
 class AdminRoleDetailView(APIView):
 
     def get_permissions(self):
@@ -332,7 +344,7 @@ class AdminRolePermissionView(APIView):
 
 class AdminUserRoleAssignmentView(APIView):
 
-    permission_classes = [HasPermission("roles.assign")]
+    permission_classes = [HasRolePermission("ADMIN", "roles.assign")]
 
     def put(self, request, user_id):
 
@@ -347,6 +359,17 @@ class AdminUserRoleAssignmentView(APIView):
             )
 
         role = get_object_or_404(Role, id=role_id)
+
+        if role.name == "ADMIN":
+            return Response(
+                {
+                    "error": (
+                        "ADMIN accounts must be created through the "
+                        "createsuperuser workflow."
+                    )
+                },
+                status=status.HTTP_400_BAD_REQUEST
+            )
 
         # Prevent changing the role of a platform superuser
         if user.is_superuser and role.name != "ADMIN":

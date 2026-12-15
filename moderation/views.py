@@ -9,6 +9,7 @@ from rest_framework import status
 from .models import Report
 from .serializers import ReportSerializer
 from .permissions import IsModerator
+from .pagination import ReportPagination
 
 
 # 1. Submit a report
@@ -49,11 +50,18 @@ class ReportListView(APIView):
             "resolved_by"
         ).all()
 
-        serializer = ReportSerializer(reports, many=True)
+        paginator = ReportPagination()
 
-        return Response(
-            serializer.data,
-            status=status.HTTP_200_OK
+        page = paginator.paginate_queryset(
+            reports,
+            request,
+            view=self
+        )
+
+        serializer = ReportSerializer(page, many=True)
+
+        return paginator.get_paginated_response(
+            serializer.data
         )
 
 
